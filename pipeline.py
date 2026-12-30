@@ -988,6 +988,7 @@ def select_and_order_stems(
     ever shredded or dropped.
     """
     full_rms = float(np.sqrt(np.mean(full_clip**2)) + 1e-9)
+    inst_rms = float(np.sqrt(np.mean(clean_inst**2)) + 1e-9) if clean_inst is not None else full_rms
     stats = {name: analyze_stem(arr, full_rms, sr) for name, arr in stems.items()}
 
     if custom_order:
@@ -1001,9 +1002,13 @@ def select_and_order_stems(
             continue
         st = stats[name]
         th = STEM_THRESHOLDS[name]
+        inst_rel_db = 20.0 * math.log10(st["rms"] / max(inst_rms, 1e-9))
         # Strong acoustic instrument (e.g. piano chords >= -14 dB) needs less continuous duty cycle than quiet bleed
         strong_acoustic = name in ("guitar", "piano") and st["rel_db"] >= -14.0 and st["active_frac"] >= 0.55
-        if strong_acoustic or (st["rel_db"] >= th["rel_db"] and st["active_frac"] >= th["active_frac"]):
+        # Upfront-vocal mixes (chanson/acoustic pop) compress instrumental dB vs full mix: evaluate drums/bass vs clean_inst too
+        loud_voc_drums = name == "drums" and inst_rel_db >= -16.0 and st["rel_db"] >= -22.5 and st["active_frac"] >= 0.45
+        loud_voc_bass = name == "bass" and inst_rel_db >= -14.5 and st["rel_db"] >= -19.5 and st["active_frac"] >= 0.75
+        if strong_acoustic or loud_voc_drums or loud_voc_bass or (st["rel_db"] >= th["rel_db"] and st["active_frac"] >= th["active_frac"]):
             dedicated_active.append(name)
 
     # For synth-heavy 4-step songs (e.g. Envole-moi) where guitar & piano are individually ~-20 dB
@@ -1522,7 +1527,15 @@ def _prepare_track_cpu(
                     or float(entry.get("duration", 0.0)) >= MIN_LOOP_SEC
                     or ("start_sec" in override)
                 )
-                if vocal_ok and dur_ok and all((out_data_dir / rel).exists() for rel in needed):
+                step_names = {s["instrument"] for s in entry.get("steps", [])}
+                dr_st = existing.get("stem_stats", {}).get("drums", {})
+                ba_st = existing.get("stem_stats", {}).get("bass", {})
+                missed_rhythm = (
+                    ("drums" not in step_names and dr_st.get("rel_db", -99.0) >= -22.5 and dr_st.get("active_frac", 0.0) >= 0.45)
+                    or ("bass" not in step_names and ba_st.get("rel_db", -99.0) >= -19.5 and ba_st.get("active_frac", 0.0) >= 0.75)
+                )
+                rhythm_ok = bool(existing.get("inst_rel_checked")) or (not missed_rhythm) or ("order" in override)
+                if vocal_ok and dur_ok and rhythm_ok and all((out_data_dir / rel).exists() for rel in needed):
                     changed = False
                     if entry.get("artist") == "Inconnu":
                         fresh_meta = extract_metadata(src_path)
@@ -1922,6 +1935,7 @@ def _export_track_cpu(
             is_full_inst = (
                 not override.get("order")
                 and inst_export is not None
+                and "other" in ordered
                 and (idx - 1) == last_inst_idx
             )
             if is_full_final:
@@ -1991,6 +2005,7 @@ def _export_track_cpu(
                 "cache_key": cache_key,
                 "vocal_checked": True,
                 "long_loop_checked": True,
+                "inst_rel_checked": True,
                 "vocal_switched": bool(gpu_out.get("vocal_switched")),
                 "entry": entry,
                 "stem_stats": stem_stats,
