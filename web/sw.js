@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bandle-shell-v15";
+const SHELL_CACHE = "bandle-shell-v16";
 const AUDIO_CACHE = "bandle-audio-v10";
 const SHELL_ASSETS = [
   "/play",
@@ -7,6 +7,8 @@ const SHELL_ASSETS = [
   "/app.js",
   "/manifest.json",
   "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
 ];
 
 self.addEventListener("install", (event) => {

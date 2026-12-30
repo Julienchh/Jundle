@@ -39,6 +39,7 @@ PUBLIC_STATIC_ALLOWLIST = frozenset({
     "/view.js",
     "/style.css",
     "/icon.svg",
+    "/icon-192.png",
 })
 
 mimetypes.add_type("audio/mp4", ".m4a")
