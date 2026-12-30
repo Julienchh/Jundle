@@ -1,20 +1,13 @@
 (() => {
   "use strict";
 
-  const ICON_PATHS = {
-    drums: '<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="11" rx="9" ry="4"/><path d="M3 11v6c0 2.2 4 4 9 4s9-1.8 9-4v-6"/><path d="M7 14.5v5"/><path d="M12 15v6"/><path d="M17 14.5v5"/>',
-    bass: '<path d="M11 3v12.5a3.5 3.5 0 1 1-2-3.16V6l9-2v9.5a3.5 3.5 0 1 1-2-3.16V6.6"/>',
-    guitar: '<path d="m19 5-6.5 6.5"/><path d="M17 3l4 4"/><path d="M9.5 11.5a4.5 4.5 0 1 0 3 7.5 3.5 3.5 0 0 0 1-5.5 3 3 0 0 0-4-2Z"/><circle cx="8.5" cy="15.5" r="1"/>',
-    piano: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v8"/><path d="M11 5v8"/><path d="M15 5v8"/><path d="M19 5v14"/><path d="M9 13v6"/><path d="M15 13v6"/>',
-    keys_guitar: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v8"/><path d="M11 5v8"/><path d="M15 5v8"/><path d="M9 13v6"/><path d="M15 13v6"/>',
-    other: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
-    vocals: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
-    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-  };
+  const INST_KEYS = new Set(["drums", "bass", "guitar", "piano", "keys_guitar", "other", "vocals"]);
+  const LOCK_SVG = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
   function iconSvg(name) {
-    const inner = ICON_PATHS[name] || ICON_PATHS.other;
-    return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+    if (name === "lock") return LOCK_SVG;
+    const key = INST_KEYS.has(name) ? name : "other";
+    return `<span class="inst-ico" style="--ico-url:url('/icons/${key}.svg')" aria-hidden="true"></span>`;
   }
 
   function escapeHtml(s) {

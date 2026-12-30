@@ -40,6 +40,13 @@ PUBLIC_STATIC_ALLOWLIST = frozenset({
     "/style.css",
     "/icon.svg",
     "/icon-192.png",
+    "/icons/drums.svg",
+    "/icons/bass.svg",
+    "/icons/guitar.svg",
+    "/icons/piano.svg",
+    "/icons/keys_guitar.svg",
+    "/icons/other.svg",
+    "/icons/vocals.svg",
 })
 
 mimetypes.add_type("audio/mp4", ".m4a")

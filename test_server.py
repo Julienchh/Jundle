@@ -48,7 +48,7 @@ def main() -> None:
         st, hdrs, _ = _req(pub_port, "GET", "/")
         assert st == 302 and hdrs.get("Location") == "/view", (st, hdrs)
 
-        for ok_path in ("/view", "/view.css", "/view.js", "/style.css", "/icon.svg", "/api/state"):
+        for ok_path in ("/view", "/view.css", "/view.js", "/style.css", "/icon.svg", "/icons/guitar.svg", "/icons/piano.svg", "/api/state"):
             st, _, _ = _req(pub_port, "GET", ok_path)
             assert st == 200, f"Expected 200 on public {ok_path}, got {st}"
 

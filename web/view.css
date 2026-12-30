@@ -262,7 +262,7 @@
   font-size: 15px;
   line-height: 20px;
   display: grid;
-  grid-template-columns: 24px 20px minmax(0, 1fr) auto;
+  grid-template-columns: 24px 24px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   transition: background-color var(--dur-med) var(--ease), border-color var(--dur-med) var(--ease), color var(--dur-med) var(--ease);
@@ -304,7 +304,8 @@
   box-shadow: var(--top-highlight);
 }
 
-.v-step-row.current .ico {
+.v-step-row.current .ico,
+.v-step-row.current .inst-ico {
   color: var(--text);
 }
 
