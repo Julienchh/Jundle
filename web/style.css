@@ -1024,6 +1024,11 @@ input {
   pointer-events: auto;
 }
 
+.guess-card .card-head,
+.guess-form {
+  flex: 0 0 auto;
+}
+
 .guess-card .card-head {
   margin-bottom: 0;
 }
@@ -1084,8 +1089,11 @@ input {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 248px;
+  max-height: 280px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .suggestions:empty,
@@ -1095,9 +1103,9 @@ input {
 
 .suggestion-item {
   appearance: none;
+  flex: 0 0 auto;
   width: 100%;
-  min-height: 48px;
-  padding: 8px 12px;
+  padding: 10px 12px;
   border-radius: var(--r-ctrl);
   border: 1px solid var(--hairline);
   background-color: var(--surface-raised);
@@ -1142,9 +1150,11 @@ input {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex: 0 0 auto;
 }
 
 .guess-row {
+  flex: 0 0 auto;
   padding: 8px 12px;
   border-radius: var(--r-ctrl);
   border: 1px solid var(--hairline);
@@ -1369,6 +1379,35 @@ input {
 .chip:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.chips:empty {
+  display: none;
+}
+
+.chip-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip-x {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--text-secondary);
+}
+
+.artist-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.artist-suggest-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 /* Custom accessible switches */

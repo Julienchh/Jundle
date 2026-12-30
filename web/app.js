@@ -32,10 +32,24 @@
     seamless: true,
     offlineOnly: false,
     showGuessBar: true,
+    artists: [],
     decades: [],
     minSteps: 0,
     playedIds: [],
     players: [],
+  };
+
+  const ARTIST_PRESETS = [
+    {
+      id: "goldman-sanson-berger-gall",
+      label: "Goldman · Sanson · Berger · Gall",
+      artists: ["Jean-Jacques Goldman", "Véronique Sanson", "Michel Berger", "France Gall"],
+    },
+  ];
+
+  // Canonical group/side-project aliases matched when selecting an artist
+  const ARTIST_ALIASES = {
+    "jean jacques goldman": ["fredericks goldman jones"],
   };
 
   const state = {
@@ -52,6 +66,7 @@
     isPlaying: false,
     adminOpen: false,
     adminFilter: "all",
+    filterDirty: false,
     dlAbort: null,
   };
 
@@ -246,7 +261,12 @@
   function loadPrefs() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-      return { ...defaultPrefs, ...saved };
+      const merged = { ...defaultPrefs, ...saved };
+      if (!Array.isArray(merged.artists)) merged.artists = [];
+      if (!Array.isArray(merged.decades)) merged.decades = [];
+      if (!Array.isArray(merged.playedIds)) merged.playedIds = [];
+      if (!Array.isArray(merged.players)) merged.players = [];
+      return merged;
     } catch {
       return { ...defaultPrefs };
     }
@@ -315,6 +335,11 @@
     dlFill: $("dl-progress-fill"),
     dlStatus: $("dl-status"),
     btnDlCancel: $("btn-dl-cancel"),
+    filterPoolStat: $("filter-pool-stat"),
+    artistPresetChips: $("artist-preset-chips"),
+    artistSelectedChips: $("artist-selected-chips"),
+    artistSearch: $("artist-search"),
+    artistSuggestions: $("artist-suggestions"),
     decadeChips: $("decade-chips"),
     minStepsChips: $("min-steps-chips"),
     optSeamless: $("opt-seamless"),
@@ -345,9 +370,48 @@
 
   function splitArtists(artistStr) {
     return (artistStr || "")
-      .split(/\s*(?:&|,|\/|\bfeat\.?\b|\bft\.?\b|\bet\b)\s*/i)
+      .split(/\s*(?:&|,|，|\/|\bfeat\.?\b|\bft\.?\b|\bet\b)\s*/i)
       .map(norm)
       .filter((s) => s.length >= 1);
+  }
+
+  function rawSplitArtists(artistStr) {
+    return (artistStr || "")
+      .split(/\s*(?:&|,|，|\/|\bfeat\.?\b|\bft\.?\b|\bet\b)\s*/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+  }
+
+  function trackMatchesArtist(trackArtist, selectedArtist) {
+    if (artistsMatch(trackArtist, selectedArtist)) return true;
+    const aliases = ARTIST_ALIASES[norm(selectedArtist)] || [];
+    return aliases.some((al) => artistsMatch(trackArtist, al));
+  }
+
+  function trackMatchesSelectedArtists(track, selectedList) {
+    return selectedList.some((a) => trackMatchesArtist(track.artist, a));
+  }
+
+  function catalogArtistIndex() {
+    const map = new Map();
+    for (const t of state.catalog) {
+      const seenTrack = new Set();
+      for (const raw of rawSplitArtists(t.artist)) {
+        const key = norm(raw);
+        if (!key || key === "inconnu" || seenTrack.has(key)) continue;
+        seenTrack.add(key);
+        const cur = map.get(key);
+        if (!cur) {
+          map.set(key, { key, name: raw, count: 1, forms: new Map([[raw, 1]]) });
+        } else {
+          cur.count += 1;
+          const n = (cur.forms.get(raw) || 0) + 1;
+          cur.forms.set(raw, n);
+          if (n > (cur.forms.get(cur.name) || 0)) cur.name = raw;
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "fr"));
   }
 
   function artistsMatch(artistA, artistB) {
@@ -456,6 +520,13 @@
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
     if (tab === "admin") renderAdminList();
+    if (tab === "play" && state.filterDirty) {
+      state.filterDirty = false;
+      const pool = filteredPool();
+      if (!state.track || !pool.some((t) => t.id === state.track.id)) {
+        pickNextTrack();
+      }
+    }
   }
 
   function updateNetworkBadge() {
@@ -505,6 +576,7 @@
       state.catalog = [];
     }
     await refreshCachedIds();
+    renderArtistFilter();
     renderDecadeChips();
     renderSettings();
     if (state.catalog.length === 0) {
@@ -526,6 +598,7 @@
       if (mustOffline && !state.cachedTrackIds.has(t.id)) return false;
       if (state.prefs.minSteps > 0 && t.steps.length < state.prefs.minSteps) return false;
       if (state.prefs.decades.length > 0 && !state.prefs.decades.includes(t.decade || "autre")) return false;
+      if (state.prefs.artists.length > 0 && !trackMatchesSelectedArtists(t, state.prefs.artists)) return false;
       return true;
     });
   }
@@ -1194,8 +1267,17 @@
     }
 
     const played = new Set(state.prefs.playedIds);
+    const activeArtists = state.prefs.artists;
     const uncached = state.catalog.filter((t) => !state.cachedTrackIds.has(t.id));
-    uncached.sort((a, b) => Number(played.has(a.id)) - Number(played.has(b.id)) || Math.random() - 0.5);
+    uncached.sort((a, b) => {
+      // Prioritize tracks matching active artist filter first when downloading a pack
+      if (activeArtists.length > 0) {
+        const aHit = trackMatchesSelectedArtists(a, activeArtists) ? 0 : 1;
+        const bHit = trackMatchesSelectedArtists(b, activeArtists) ? 0 : 1;
+        if (aHit !== bHit) return aHit - bHit;
+      }
+      return Number(played.has(a.id)) - Number(played.has(b.id)) || Math.random() - 0.5;
+    });
 
     const targets = mode === "all" ? uncached : uncached.slice(0, Number(mode));
     if (targets.length === 0) {
@@ -1251,6 +1333,102 @@
   }
 
   // Settings rendering
+  function renderFilterPoolStat() {
+    if (!el.filterPoolStat) return;
+    const n = filteredPool().length;
+    el.filterPoolStat.textContent = `${n} ${n > 1 ? "titres" : "titre"}`;
+  }
+
+  function isPresetActive(preset) {
+    if (state.prefs.artists.length !== preset.artists.length) return false;
+    const sel = new Set(state.prefs.artists.map(norm));
+    return preset.artists.every((a) => sel.has(norm(a)));
+  }
+
+  function renderArtistSuggestions() {
+    if (!el.artistSuggestions || !el.artistSearch) return;
+    const q = norm(el.artistSearch.value);
+    el.artistSuggestions.innerHTML = "";
+    if (q.length < 2) return;
+
+    const selectedNorm = new Set(state.prefs.artists.map(norm));
+    const qWords = q.split(" ").filter(Boolean);
+    const matches = catalogArtistIndex()
+      .filter((a) => !selectedNorm.has(a.key) && qWords.every((w) => a.key.includes(w)))
+      .slice(0, 8);
+
+    matches.forEach((item) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "suggestion-item artist-suggest-row";
+      btn.innerHTML = `
+        <span class="suggestion-title">${escapeHtml(item.name)}</span>
+        <span class="mono-meta">${item.count} ${item.count > 1 ? "titres" : "titre"}</span>
+      `;
+      btn.addEventListener("click", () => {
+        if (!state.prefs.artists.some((x) => norm(x) === item.key)) {
+          state.prefs.artists.push(item.name);
+          state.filterDirty = true;
+          savePrefs();
+        }
+        el.artistSearch.value = "";
+        renderArtistFilter();
+      });
+      el.artistSuggestions.appendChild(btn);
+    });
+  }
+
+  function renderArtistFilter() {
+    if (!el.artistPresetChips || !el.artistSelectedChips) return;
+    el.artistPresetChips.innerHTML = "";
+
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = `chip ${state.prefs.artists.length === 0 ? "active" : ""}`;
+    allBtn.textContent = "Tous";
+    allBtn.addEventListener("click", () => {
+      state.prefs.artists = [];
+      state.filterDirty = true;
+      savePrefs();
+      renderArtistFilter();
+    });
+    el.artistPresetChips.appendChild(allBtn);
+
+    ARTIST_PRESETS.forEach((preset) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = isPresetActive(preset);
+      btn.className = `chip ${active ? "active" : ""}`;
+      btn.textContent = preset.label;
+      btn.addEventListener("click", () => {
+        state.prefs.artists = active ? [] : [...preset.artists];
+        state.filterDirty = true;
+        savePrefs();
+        renderArtistFilter();
+      });
+      el.artistPresetChips.appendChild(btn);
+    });
+
+    el.artistSelectedChips.innerHTML = "";
+    state.prefs.artists.forEach((artistName) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip active chip-remove";
+      chip.setAttribute("aria-label", `Retirer ${artistName}`);
+      chip.innerHTML = `<span>${escapeHtml(artistName)}</span><span class="chip-x" aria-hidden="true">×</span>`;
+      chip.addEventListener("click", () => {
+        state.prefs.artists = state.prefs.artists.filter((x) => norm(x) !== norm(artistName));
+        state.filterDirty = true;
+        savePrefs();
+        renderArtistFilter();
+      });
+      el.artistSelectedChips.appendChild(chip);
+    });
+
+    renderArtistSuggestions();
+    renderFilterPoolStat();
+  }
+
   function renderDecadeChips() {
     const set = new Set(state.catalog.map((t) => t.decade || "autre"));
     const decades = Array.from(set).sort();
@@ -1261,8 +1439,10 @@
     allBtn.textContent = "Toutes";
     allBtn.addEventListener("click", () => {
       state.prefs.decades = [];
+      state.filterDirty = true;
       savePrefs();
       renderDecadeChips();
+      renderFilterPoolStat();
     });
     el.decadeChips.appendChild(allBtn);
 
@@ -1275,8 +1455,10 @@
       btn.addEventListener("click", () => {
         if (active) state.prefs.decades = state.prefs.decades.filter((d) => d !== dec);
         else state.prefs.decades.push(dec);
+        state.filterDirty = true;
         savePrefs();
         renderDecadeChips();
+        renderFilterPoolStat();
       });
       el.decadeChips.appendChild(btn);
     });
@@ -1327,6 +1509,7 @@
     });
     renderPlayers();
     renderHistoryStat();
+    renderFilterPoolStat();
   }
 
   function escapeHtml(s) {
@@ -1406,9 +1589,14 @@
     renderHistoryStat();
   });
 
+  if (el.artistSearch) {
+    el.artistSearch.addEventListener("input", renderArtistSuggestions);
+  }
+
   el.minStepsChips.querySelectorAll(".chip").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.prefs.minSteps = Number(btn.dataset.min);
+      state.filterDirty = true;
       savePrefs();
       renderSettings();
     });

@@ -339,6 +339,17 @@
             <div class="card">
               <div class="card-head">
                 <h2>Filtres du répertoire</h2>
+                <span id="filter-pool-stat" class="mono-meta">0 titre</span>
+              </div>
+
+              <div class="field-group">
+                <span class="field-label">Artistes &amp; modes</span>
+                <div id="artist-preset-chips" class="chips"></div>
+                <div id="artist-selected-chips" class="chips"></div>
+                <div class="artist-picker">
+                  <input id="artist-search" class="input" type="search" placeholder="Ajouter un artiste…" autocomplete="off" spellcheck="false" aria-label="Rechercher un artiste à filtrer">
+                  <div id="artist-suggestions" class="suggestions" role="listbox" aria-label="Artistes correspondants"></div>
+                </div>
               </div>
 
               <div class="field-group">
