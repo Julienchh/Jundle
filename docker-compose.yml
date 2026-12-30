@@ -1,17 +1,26 @@
+name: jundle
+
 services:
   jundle:
     image: ghcr.io/julienchh/jundle:latest
+    build: .
     container_name: jundle
-    restart: unless-stopped
+    restart: always
     ports:
       # Privé (Tailscale Serve uniquement) : /play, audio et contrôle du jeu
       - "8088:8088"
-      # Public (Cloudflare Tunnel uniquement) : /view lecture seule (aucun accès /play ni audio)
+      # Public (Cloudflare Tunnel uniquement) : /view lecture seule (zéro accès /play ni audio)
       - "8089:8089"
     volumes:
-      # Contenu de web/data/ généré sur le PC GPU, monté en lecture seule
+      # Extraits audio générés sur le PC GPU (synchronisés séparément, jamais dans Git/GHCR)
       - ./data:/app/web/data:ro
     mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/api/state', timeout=2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     logging:
       driver: json-file
       options:
