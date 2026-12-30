@@ -8,15 +8,11 @@
   const DATA_BASE = "/data/";
   const LIVE_API = "/api/state";
 
-  // Unified Lucide line icon set (18px, 1.5 stroke, currentColor)
+  // Instrument SVGs generated via Nano Banana -> /icons/<key>.svg
+  const INST_KEYS = new Set(["drums", "bass", "guitar", "piano", "keys_guitar", "other", "vocals"]);
+
+  // Unified Lucide line icon set for UI controls (18px, 1.5 stroke, currentColor)
   const ICON_PATHS = {
-    drums: '<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="11" rx="9" ry="4"/><path d="M3 11v6c0 2.2 4 4 9 4s9-1.8 9-4v-6"/><path d="M7 14.5v5"/><path d="M12 15v6"/><path d="M17 14.5v5"/>',
-    bass: '<path d="M11 3v12.5a3.5 3.5 0 1 1-2-3.16V6l9-2v9.5a3.5 3.5 0 1 1-2-3.16V6.6"/>',
-    guitar: '<path d="m19 5-6.5 6.5"/><path d="M17 3l4 4"/><path d="M9.5 11.5a4.5 4.5 0 1 0 3 7.5 3.5 3.5 0 0 0 1-5.5 3 3 0 0 0-4-2Z"/><circle cx="8.5" cy="15.5" r="1"/>',
-    piano: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v8"/><path d="M11 5v8"/><path d="M15 5v8"/><path d="M19 5v14"/><path d="M9 13v6"/><path d="M15 13v6"/>',
-    keys_guitar: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v8"/><path d="M11 5v8"/><path d="M15 5v8"/><path d="M9 13v6"/><path d="M15 13v6"/>',
-    other: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
-    vocals: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
     lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     plus: '<line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
@@ -26,8 +22,12 @@
   };
 
   function iconSvg(name) {
-    const inner = ICON_PATHS[name] || ICON_PATHS.other;
-    return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+    if (INST_KEYS.has(name)) {
+      return `<span class="inst-ico" style="--ico-url:url('/icons/${name}.svg')" aria-hidden="true"></span>`;
+    }
+    const inner = ICON_PATHS[name];
+    if (inner) return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+    return `<span class="inst-ico" style="--ico-url:url('/icons/other.svg')" aria-hidden="true"></span>`;
   }
 
   const defaultPrefs = {
@@ -59,6 +59,7 @@
     cachedTrackIds: new Set(),
     prefetchedTrackIds: new Set(),
     upNext: [],
+    roundHistory: [],
     prefs: loadPrefs(),
     round: 0,
     track: null,
@@ -371,6 +372,7 @@
     guessBackdrop: $("guess-backdrop"),
     actionRow: $("action-row"),
     btnReveal: $("btn-reveal"),
+    btnPrevTrack: $("btn-prev-track"),
     btnNextTrack: $("btn-next-track"),
     statTotal: $("stat-total"),
     statCached: $("stat-cached"),
@@ -869,18 +871,46 @@
     if (state.adminOpen) renderAdminList();
   }
 
-  function startTrack(chosen, autoplay = false) {
+  function renderPrevButton() {
+    if (!el.btnPrevTrack) return;
+    el.btnPrevTrack.classList.toggle("hidden", state.roundHistory.length === 0);
+  }
+
+  function startTrack(chosen, autoplay = false, opts = {}) {
     stopAudio();
     el.emptyCatalog.classList.add("hidden");
     el.gameArea.classList.remove("hidden");
 
-    state.round += 1;
-    state.track = chosen;
-    state.unlockedStep = 0;
-    state.playingStep = 0;
-    state.revealed = false;
-    state.guesses = [];
-    state.awardedThisRound = false;
+    if (state.track && !opts.fromHistory) {
+      state.roundHistory.push({
+        track: state.track,
+        round: state.round,
+        unlockedStep: state.unlockedStep,
+        playingStep: state.playingStep,
+        revealed: state.revealed,
+        guesses: [...state.guesses],
+        awardedThisRound: state.awardedThisRound,
+      });
+      if (state.roundHistory.length > 20) state.roundHistory.shift();
+    }
+
+    if (opts.restore) {
+      state.round = opts.restore.round;
+      state.track = chosen;
+      state.unlockedStep = opts.restore.unlockedStep;
+      state.playingStep = opts.restore.playingStep;
+      state.revealed = opts.restore.revealed;
+      state.guesses = [...opts.restore.guesses];
+      state.awardedThisRound = opts.restore.awardedThisRound;
+    } else {
+      state.round += 1;
+      state.track = chosen;
+      state.unlockedStep = 0;
+      state.playingStep = 0;
+      state.revealed = false;
+      state.guesses = [];
+      state.awardedThisRound = false;
+    }
 
     el.guessInput.value = "";
     el.guessSuggestions.innerHTML = "";
@@ -889,7 +919,7 @@
     bufferCache.clear();
     pausedOffset = 0;
     activeLoopDur = chosen.duration || 16;
-    activeUrl = stepUrl(chosen, 0);
+    activeUrl = stepUrl(chosen, state.playingStep);
 
     if (autoplay) {
       playUrlAt(activeUrl, 0, 0.015);
@@ -897,11 +927,21 @@
       loadBuffer(activeUrl).catch(() => {});
     }
     preloadNext();
+    renderPrevButton();
     renderRound();
     updateMediaSession();
     renderHistoryStat();
     if (state.adminOpen) renderAdminList();
     scheduleBroadcast();
+  }
+
+  function goPrevTrack() {
+    if (state.roundHistory.length === 0) return;
+    const prev = state.roundHistory.pop();
+    if (state.track && !state.revealed && !state.upNext.includes(state.track.id)) {
+      state.upNext.unshift(state.track.id);
+    }
+    startTrack(prev.track, false, { fromHistory: true, restore: prev });
   }
 
   function pickNextTrack() {
@@ -1126,6 +1166,9 @@
     }
     navigator.mediaSession.setActionHandler("play", () => { if (!state.isPlaying) togglePlay(); });
     navigator.mediaSession.setActionHandler("pause", () => pauseAudio());
+    navigator.mediaSession.setActionHandler("previoustrack", () => {
+      if (state.roundHistory.length > 0) goPrevTrack();
+    });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
       if (state.revealed) pickNextTrack();
       else addInstrument();
@@ -1831,6 +1874,7 @@
   el.btnPlay.addEventListener("click", togglePlay);
   el.btnAddStep.addEventListener("click", addInstrument);
   el.btnReveal.addEventListener("click", revealAnswer);
+  if (el.btnPrevTrack) el.btnPrevTrack.addEventListener("click", goPrevTrack);
   el.btnNextTrack.addEventListener("click", pickNextTrack);
   if (el.btnOpenGuess) el.btnOpenGuess.addEventListener("click", () => setGuessSheetOpen(true));
   if (el.btnCloseGuess) el.btnCloseGuess.addEventListener("click", () => setGuessSheetOpen(false));

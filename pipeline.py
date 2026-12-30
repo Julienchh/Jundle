@@ -881,6 +881,75 @@ def refine_loop_boundaries(
     return start_sec, end_sec
 
 
+def _measure_loop_seam_err_sec(
+    audio: np.ndarray,
+    sr: int,
+    start_sec: float,
+    end_sec: float,
+    bpm: float,
+) -> float:
+    """Measure exact rhythmic beat-interval error (seconds) across the wrap of a doubled loop.
+
+    Builds `[core, core]` in RAM, tracks beats with locked Viterbi (5.8 ms hop, tightness=400),
+    and returns `seam_ibi - median_ibi`:
+      - ~0 ms  : invisible metronome-locked seam
+      - < 0 ms : loop cut slightly too short (increase end_sec by -err)
+      - > 0 ms : loop ran slightly too long (decrease end_sec by err)
+    """
+    i0, i1 = int(round(start_sec * sr)), int(round(end_sec * sr))
+    if i0 < 0 or i1 > len(audio) or (i1 - i0) < sr * 4:
+        return 0.0
+    core = audio[i0:i1].mean(axis=1) if audio.ndim == 2 else audio[i0:i1]
+    dur = len(core) / float(sr)
+    dbl = np.concatenate([core, core])
+    d22 = librosa.resample(dbl, orig_sr=sr, target_sr=22050)
+    hop = 128  # 5.8 ms
+    oe = librosa.onset.onset_strength(y=d22, sr=22050, hop_length=hop)
+    lock_bpm = float(bpm) if 68.0 <= bpm <= 175.0 else 110.0
+    _, bts = librosa.beat.beat_track(
+        onset_envelope=oe, sr=22050, hop_length=hop, bpm=lock_bpm, tightness=400, trim=False
+    )
+    bt = librosa.frames_to_time(bts, sr=22050, hop_length=hop)
+    if len(bt) < 6:
+        return 0.0
+    med_ibi = float(np.median(np.diff(bt)))
+    si = int(np.searchsorted(bt, dur))
+    if 0 < si < len(bt):
+        err = float(bt[si] - bt[si - 1]) - med_ibi
+        if abs(err) <= 0.38 * med_ibi:
+            return err
+    return 0.0
+
+
+def _retrocheck_loop_seam(
+    audio: np.ndarray,
+    sr: int,
+    start_sec: float,
+    end_sec: float,
+    bpm: float,
+) -> tuple[float, float]:
+    """Closed-loop self-verification: iteratively correct end_sec until seam error <= 8 ms."""
+    max_s = len(audio) / float(sr) - 0.05
+    best_e = min(max_s, end_sec)
+    best_err = _measure_loop_seam_err_sec(audio, sr, start_sec, best_e, bpm)
+    for _ in range(3):
+        if abs(best_err) <= 0.008:
+            break
+        cand_e = min(max_s, max(start_sec + 6.0, best_e - best_err))
+        cand_err = _measure_loop_seam_err_sec(audio, sr, start_sec, cand_e, bpm)
+        if abs(cand_err) < abs(best_err):
+            best_e, best_err = cand_e, cand_err
+            continue
+        # Damped half-step fallback in case beat tracker straddled a 5.8 ms frame boundary
+        cand_e2 = min(max_s, max(start_sec + 6.0, best_e - 0.5 * best_err))
+        cand_err2 = _measure_loop_seam_err_sec(audio, sr, start_sec, cand_e2, bpm)
+        if abs(cand_err2) < abs(best_err):
+            best_e, best_err = cand_e2, cand_err2
+        else:
+            break
+    return best_e, round(best_err * 1000.0, 1)
+
+
 def refine_loop_on_clean_inst(
     inst_wide: np.ndarray,
     sr: int,
@@ -888,18 +957,19 @@ def refine_loop_on_clean_inst(
     start_sec: float,
     end_sec: float,
     bpm: int,
-) -> tuple[float, float]:
-    """Vocal-free post-Stage-1 micro beat-lock directly on pure isolated instrumental.
+) -> tuple[float, float, float]:
+    """Vocal-free post-Stage-1 micro beat-lock + closed-loop seam retro-check on pure instrumental.
 
-    Eliminates any remaining vocal-induced beat-tracker drift by running locked Viterbi
-    (tightness=400, 5.8 ms) on pure vocal-free `inst_wide`, snapping start & end to the
-    exact instrumental Beat 1 within +-120 ms, followed by tight +-22 ms 1 ms template lock.
+    1. Runs locked Viterbi (tightness=400, 5.8 ms) on pure vocal-free `inst_wide` to snap start & end
+       to exact instrumental beats within +-110 ms.
+    2. Runs tight +-22 ms 1 ms template correlation lock.
+    3. Runs closed-loop doubled-loop retro-check (`_retrocheck_loop_seam`) to drive seam error <= 8 ms!
     """
     wide_dur = len(inst_wide) / float(sr)
     rel_s = start_sec - wide_start
     rel_e = end_sec - wide_start
     if rel_s < 0.5 or rel_e > wide_dur - 0.5 or rel_e - rel_s < 6.0:
-        return start_sec, end_sec
+        return start_sec, end_sec, 0.0
 
     mono_i = inst_wide.mean(axis=1)
     sr_a = 22050
@@ -908,9 +978,8 @@ def refine_loop_on_clean_inst(
     i22 = librosa.resample(mono_i, orig_sr=sr, target_sr=sr_a)
     oenv = librosa.onset.onset_strength(y=i22, sr=sr_a, hop_length=hop)
     if len(oenv) < int(8.0 * fps):
-        return start_sec, end_sec
+        return start_sec, end_sec, 0.0
 
-    # Refine BPM directly on vocal-free instrumental (keeps same octave as Stage A bpm if valid)
     inst_bpm, _ = _estimate_exact_comb_bpm(oenv, fps, meter_hint=4)
     lock_bpm = float(bpm) if (68 <= bpm <= 175 and abs(inst_bpm - bpm) / max(bpm, 1) > 0.12) else inst_bpm
     _, b_frames = librosa.beat.beat_track(
@@ -922,14 +991,13 @@ def refine_loop_on_clean_inst(
         i1 = int(np.argmin(np.abs(b_rel - rel_e)))
         ds = float(b_rel[i0]) - rel_s
         de = float(b_rel[i1]) - rel_e
-        # Only accept if both boundaries sit cleanly within +-110 ms of tracked vocal-free beats
-        # AND the beat count (i1 - i0) stays an exact multiple of 4 (never changes bar count!)
         if abs(ds) <= 0.11 and abs(de) <= 0.11 and (i1 - i0) >= 12 and ((i1 - i0) % 4 == 0 or (i1 - i0) % 3 == 0):
             rel_s = float(b_rel[i0])
             rel_e = float(b_rel[i1])
 
     rel_s, rel_e = refine_loop_boundaries(inst_wide, sr, rel_s, rel_e, max_shift_ms=22, snap_start=True)
-    return round(wide_start + rel_s, 4), round(wide_start + rel_e, 4)
+    rel_e, seam_err_ms = _retrocheck_loop_seam(inst_wide, sr, rel_s, rel_e, lock_bpm)
+    return round(wide_start + rel_s, 4), round(wide_start + rel_e, 4), seam_err_ms
 
 
 def wrap_loop_margins(loop: np.ndarray, sr: int, margin_sec: float = LOOP_MARGIN_SEC) -> tuple[np.ndarray, float]:
@@ -1627,7 +1695,7 @@ def _prepare_track_cpu(
                     or ("bass" not in step_names and ba_st.get("rel_db", -99.0) >= -19.5 and ba_st.get("active_frac", 0.0) >= 0.75)
                 )
                 rhythm_ok = bool(existing.get("inst_rel_checked")) or (not missed_rhythm) or ("order" in override)
-                loop_v2_ok = bool(existing.get("loop_v2_checked")) or ("start_sec" in override)
+                loop_v2_ok = bool(existing.get("loop_v3_checked")) or ("start_sec" in override)
                 if vocal_ok and dur_ok and rhythm_ok and loop_v2_ok and all((out_data_dir / rel).exists() for rel in needed):
                     changed = False
                     if entry.get("artist") == "Inconnu":
@@ -1748,6 +1816,7 @@ def _separate_track_gpu(
     wide_clip = prep["wide_clip"]
     clean_inst_padded: np.ndarray | None = None
     vocal_switched = False
+    seam_err_ms = 0.0
 
     with tempfile.TemporaryDirectory(prefix="bandle_gpu_") as td:
         tmp_dir = Path(td)
@@ -1868,8 +1937,8 @@ def _separate_track_gpu(
                                 vocal_switched = True
 
                 if not manual_window:
-                    # Micro beat-lock directly on PURE VOCAL-FREE inst_wide (zero vocal interference!)
-                    start_sec, end_sec = refine_loop_on_clean_inst(inst_wide, sr, wide_start, start_sec, end_sec, bpm)
+                    # Micro beat-lock + closed-loop seam retro-check on PURE VOCAL-FREE inst_wide!
+                    start_sec, end_sec, seam_err_ms = refine_loop_on_clean_inst(inst_wide, sr, wide_start, start_sec, end_sec, bpm)
                     loop_dur = end_sec - start_sec
                     shift = align_loop_to_vocal_phrases(voc_wide, sr, start_sec - wide_start, loop_dur)
                     if shift < -0.01:
@@ -1926,6 +1995,7 @@ def _separate_track_gpu(
         "clean_inst_padded": clean_inst_padded,
         "raw_stems": raw_stems,
         "vocal_switched": vocal_switched,
+        "seam_err_ms": seam_err_ms,
     }
 
 
@@ -2102,6 +2172,8 @@ def _export_track_cpu(
                 "long_loop_checked": True,
                 "inst_rel_checked": True,
                 "loop_v2_checked": True,
+                "loop_v3_checked": True,
+                "seam_err_ms": float(gpu_out.get("seam_err_ms", 0.0)),
                 "vocal_switched": bool(gpu_out.get("vocal_switched")),
                 "entry": entry,
                 "stem_stats": stem_stats,

@@ -72,7 +72,7 @@ input {
   color: inherit;
 }
 
-/* Shared icon rules (single 18px / 1.5 stroke system) */
+/* Shared icon rules (single 18px / 1.5 stroke system + Nano Banana SVG instruments) */
 .ico {
   width: 18px;
   height: 18px;
@@ -82,6 +82,22 @@ input {
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.inst-ico {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-image: var(--ico-url);
+  mask-image: var(--ico-url);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
 }
 
 /* Signature status dot */
@@ -669,6 +685,45 @@ input {
   gap: 8px;
 }
 
+.deck-round-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-round-prev {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-ctrl);
+  border: 1px solid var(--hairline);
+  background-color: var(--bg-deep);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.btn-round-prev .ico {
+  width: 13px;
+  height: 13px;
+}
+
+.btn-round-prev:hover {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+  background-color: var(--surface-hover);
+}
+
+.btn-round-prev:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .transport-side {
   min-height: 48px;
   padding: 0 12px;
@@ -893,7 +948,7 @@ input {
   line-height: 20px;
   font-weight: 400;
   display: grid;
-  grid-template-columns: 22px 18px minmax(0, 1fr) auto;
+  grid-template-columns: 22px 22px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   text-align: left;
@@ -946,7 +1001,8 @@ input {
   box-shadow: var(--top-highlight);
 }
 
-.track-row.current .ico {
+.track-row.current .ico,
+.track-row.current .inst-ico {
   color: var(--text);
 }
 
@@ -1813,7 +1869,7 @@ input {
   .track-row {
     min-height: 44px;
     padding: 0 12px;
-    grid-template-columns: 24px 20px minmax(0, 1fr) auto;
+    grid-template-columns: 24px 22px minmax(0, 1fr) auto;
     gap: 12px;
   }
 

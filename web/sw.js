@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bandle-shell-v23";
+const SHELL_CACHE = "bandle-shell-v25";
 const AUDIO_CACHE = "bandle-audio-v10";
 const PREFETCH_CACHE = "bandle-prefetch-v1";
 const SHELL_ASSETS = [
@@ -10,6 +10,13 @@ const SHELL_ASSETS = [
   "/icon.svg",
   "/icon-192.png",
   "/icon-512.png",
+  "/icons/drums.svg",
+  "/icons/bass.svg",
+  "/icons/guitar.svg",
+  "/icons/piano.svg",
+  "/icons/keys_guitar.svg",
+  "/icons/other.svg",
+  "/icons/vocals.svg",
 ];
 
 self.addEventListener("install", (event) => {
