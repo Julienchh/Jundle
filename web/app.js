@@ -135,7 +135,7 @@
       const Ctx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Ctx();
       analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 64;
+      analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.78;
       analyser.connect(audioCtx.destination);
       freqData = new Uint8Array(analyser.frequencyBinCount);
@@ -206,9 +206,11 @@
     analyser.getByteFrequencyData(freqData);
     el.vuMeter.classList.add("live");
     const count = vuBars.length;
+    const maxBin = Math.min(freqData.length - 1, 96); // ~93 Hz..9 kHz at 48 kHz / fftSize=512
     for (let i = 0; i < count; i++) {
-      // Sample low-to-upper-mid musical bins (indices 1..24)
-      const bin = Math.min(freqData.length - 1, 1 + i * 2);
+      // Logarithmic musical frequency spacing so kick & bass (bins 1..4) animate the low bars vividly
+      const frac = count > 1 ? i / (count - 1) : 0;
+      const bin = Math.min(maxBin, Math.max(1, Math.round(Math.pow(maxBin, frac))));
       const level = freqData[bin] / 255;
       const scale = Math.max(0.14, Math.min(1, 0.14 + level * 0.86));
       vuBars[i].style.transform = `scaleY(${scale.toFixed(3)})`;
@@ -233,13 +235,17 @@
     rafId = requestAnimationFrame(tickProgress);
   }
 
-  function fadeOutAndStop(src, gain, fadeSec = 0.025) {
+  function fadeOutAndStop(src, gain, fadeSec = 0.025, startAt = null) {
     if (!src) return;
     try {
       if (gain && audioCtx) {
-        const now = audioCtx.currentTime;
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+        const now = startAt != null ? startAt : audioCtx.currentTime;
+        if (typeof gain.gain.cancelAndHoldAtTime === "function") {
+          gain.gain.cancelAndHoldAtTime(now);
+        } else {
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+        }
         gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
         src.stop(now + fadeSec + 0.01);
       } else {
@@ -274,28 +280,29 @@
     const liveOffset = offsetSec === "live" ? currentPlaybackOffset() : offsetSec;
     const safeOffset = loopDur > 0 ? ((liveOffset % loopDur) + loopDur) % loopDur : 0;
 
-    const now = ctx.currentTime;
+    // Schedule incoming & outgoing crossfade on the exact same future audio render quantum
+    const t0 = ctx.currentTime + 0.005;
     const src = ctx.createBufferSource();
     const gain = ctx.createGain();
     src.buffer = buf;
     src.loop = true;
     src.loopStart = loopStart;
     src.loopEnd = loopEnd;
-    gain.gain.setValueAtTime(fadeSec > 0 ? 0.0001 : 1.0, now);
-    if (fadeSec > 0) gain.gain.linearRampToValueAtTime(1.0, now + fadeSec);
+    gain.gain.setValueAtTime(fadeSec > 0 ? 0.0001 : 1.0, t0);
+    if (fadeSec > 0) gain.gain.linearRampToValueAtTime(1.0, t0 + fadeSec);
     src.connect(gain);
     gain.connect(analyser || ctx.destination);
-    src.start(now, loopStart + safeOffset);
+    src.start(t0, loopStart + safeOffset);
 
     const prevSrc = activeSource;
     const prevGain = activeGain;
     activeSource = src;
     activeGain = gain;
     activeLoopDur = loopDur;
-    playOriginCtxTime = now - safeOffset;
+    playOriginCtxTime = t0 - safeOffset;
     pausedOffset = safeOffset;
     state.isPlaying = true;
-    fadeOutAndStop(prevSrc, prevGain, fadeSec);
+    fadeOutAndStop(prevSrc, prevGain, fadeSec, t0);
 
     keepAliveAudio.play().catch(() => {});
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
@@ -542,9 +549,15 @@
     return new URL(`${DATA_BASE}full/${track.id}.mp3`, window.location.href).href;
   }
 
+  let fullCueTimer = 0;
+
   function stopFullAudio() {
     fullToken += 1;
     fullMode = false;
+    if (fullCueTimer) {
+      clearTimeout(fullCueTimer);
+      fullCueTimer = 0;
+    }
     try {
       fullAudio.pause();
       fullAudio.removeAttribute("src");
@@ -572,8 +585,21 @@
     if (!navigator.onLine || !track) return;
     const myToken = ++fullToken;
     fullWantPlay = true;
+    if (fullCueTimer) {
+      clearTimeout(fullCueTimer);
+      fullCueTimer = 0;
+    }
     const url = fullTrackUrl(track);
     const baseStart = Number(track.start_sec) || 0;
+    // Loudness-match raw MP3 to -14 LUFS reveal without routing through AudioContext (keeps screen-off Bluetooth)
+    const refGainDb = Number(track.ref_gain_db);
+    fullAudio.volume = Number.isFinite(refGainDb)
+      ? Math.max(0.15, Math.min(1.0, Math.pow(10, refGainDb / 20)))
+      : 1.0;
+
+    const LEAD_SEC = 0.85;
+    let cueOffset = null;
+    let retriedSeek = false;
 
     const cleanup = () => {
       fullAudio.removeEventListener("loadedmetadata", onMeta);
@@ -589,8 +615,7 @@
 
     const onErr = () => cleanup();
 
-    const onSeeked = () => {
-      cleanup();
+    const triggerFullPlay = () => {
       if (!stillValid()) return;
       const activateFull = () => {
         if (!stillValid()) return;
@@ -599,7 +624,7 @@
         if (Number.isFinite(fullAudio.duration) && fullAudio.duration > 0) {
           activeLoopDur = fullAudio.duration;
         }
-        fadeOutAndStop(activeSource, activeGain, 0.035);
+        fadeOutAndStop(activeSource, activeGain, 0.04);
         activeSource = null;
         activeGain = null;
         keepAliveAudio.pause();
@@ -609,11 +634,14 @@
         if (!rafId) rafId = requestAnimationFrame(tickProgress);
         scheduleBroadcast();
       };
+      fullAudio.muted = false;
+      fullAudio.play().then(activateFull).catch(() => {});
+    };
 
-      if (fullWantPlay || state.isPlaying) {
-        fullAudio.muted = false;
-        fullAudio.play().then(activateFull).catch(() => {});
-      } else {
+    const onSeeked = () => {
+      if (!stillValid()) { cleanup(); return; }
+      if (!(fullWantPlay || state.isPlaying)) {
+        cleanup();
         fullMode = true;
         playToken += 1;
         if (Number.isFinite(fullAudio.duration) && fullAudio.duration > 0) {
@@ -623,19 +651,65 @@
         el.timeNow.textContent = fmtTime(pausedOffset);
         el.timeTotal.textContent = fmtTime(activeLoopDur);
         setBarScale(el.progressFill, activeLoopDur > 0 ? pausedOffset / activeLoopDur : 0);
+        return;
       }
+
+      const loopDur = activeLoopDur || (Number(track.duration) || 16);
+      const nowOff = currentPlaybackOffset();
+      if (cueOffset !== null && loopDur > 2) {
+        const waitSec = ((cueOffset - nowOff) % loopDur + loopDur) % loopDur;
+        if (waitSec <= LEAD_SEC + 0.35) {
+          cleanup();
+          // Pre-cued ahead of live playback: fire play() right as reveal.m4a reaches cueOffset!
+          const delayMs = Math.max(0, Math.round((waitSec - 0.035) * 1000));
+          if (delayMs > 12) {
+            fullCueTimer = setTimeout(() => {
+              fullCueTimer = 0;
+              triggerFullPlay();
+            }, delayMs);
+          } else {
+            triggerFullPlay();
+          }
+          return;
+        }
+        if (!retriedSeek) {
+          // Slow network missed the first cue window: re-cue once to live position and go
+          retriedSeek = true;
+          cueOffset = null;
+          const dur = fullAudio.duration;
+          const target = Math.min(Math.max(0, baseStart + nowOff), Math.max(0, dur - 0.5));
+          try {
+            fullAudio.currentTime = target;
+            return;
+          } catch {}
+        }
+      }
+      cleanup();
+      triggerFullPlay();
     };
 
     const onMeta = () => {
       if (!stillValid()) { cleanup(); return; }
       const dur = fullAudio.duration;
       if (!Number.isFinite(dur) || dur <= baseStart + 1) { cleanup(); return; }
+      const loopDur = activeLoopDur || (Number(track.duration) || 16);
       const liveOffset = state.isPlaying ? currentPlaybackOffset() : pausedOffset;
-      const target = Math.min(Math.max(0, baseStart + liveOffset), Math.max(0, dur - 0.5));
-      try {
-        fullAudio.currentTime = target;
-      } catch {
-        cleanup();
+      if (state.isPlaying && loopDur > 2) {
+        cueOffset = (liveOffset + LEAD_SEC) % loopDur;
+        const target = Math.min(Math.max(0, baseStart + cueOffset), Math.max(0, dur - 0.5));
+        try {
+          fullAudio.currentTime = target;
+        } catch {
+          cleanup();
+        }
+      } else {
+        cueOffset = null;
+        const target = Math.min(Math.max(0, baseStart + liveOffset), Math.max(0, dur - 0.5));
+        try {
+          fullAudio.currentTime = target;
+        } catch {
+          cleanup();
+        }
       }
     };
 

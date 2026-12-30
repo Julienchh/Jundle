@@ -113,6 +113,7 @@ def main() -> None:
         assert entry["title"] == "Ma Chanson Secrete", f"Unexpected title: {entry['title']}"
         assert 9.0 <= entry["start_sec"] <= 35.0, f"Hook landed outside chorus zone: {entry['start_sec']}"
         assert 14.5 <= entry["duration"] <= 26.5, f"Expected 8-16 bar long loop (~15-25s), got {entry['duration']}s"
+        assert isinstance(entry.get("ref_gain_db"), (int, float)), f"Missing ref_gain_db in entry: {entry}"
 
         instruments = [s["instrument"] for s in entry["steps"]]
         assert instruments == ["drums", "bass", "piano", "vocals"], f"Unexpected stem order/filtering: {instruments}"
@@ -197,15 +198,109 @@ def main() -> None:
     new_s, new_e = 4.55 + shift, 12.55 + shift
     assert 3.8 <= new_s <= 4.45, f"Vocal breath alignment missed silent gap: {new_s:.2f}s..{new_e:.2f}s"
 
-    # Verify V12 studio DSP: 25 Hz subsonic filter, lookahead limiter ceiling, and exact-length STFT max_spec ensemble
+    # Verify V13 studio DSP:
+    # 1. Linkwitz-Riley 4th-order subsonic_clean (keeps 30 Hz intact within 0.6 dB, crushes 10 Hz sub-rumble)
     t2 = np.arange(sr * 2, dtype=np.float32) / sr
-    dc_sig = np.stack([0.2 * np.sin(2 * np.pi * 12.0 * t2) + 0.3 * np.sin(2 * np.pi * 100.0 * t2)] * 2, axis=1)
-    dc_sig[sr : sr + 100] += 1.2
-    sub_out = pipeline.subsonic_clean(dc_sig, sr)
-    lim_out = pipeline.transparent_limit(sub_out, sr, threshold=0.76, ceiling=0.85)
-    assert float(np.max(np.abs(lim_out))) <= 0.851, f"Lookahead limiter exceeded ceiling: {np.max(np.abs(lim_out))}"
-    ens_out = pipeline.ensemble_max_spec(sub_out, sub_out * 0.5)
-    assert ens_out.shape == sub_out.shape, f"Ensemble length mismatch: {ens_out.shape} vs {sub_out.shape}"
+    s30 = np.stack([0.3 * np.sin(2 * np.pi * 30.0 * t2)] * 2, axis=1)
+    s10 = np.stack([0.3 * np.sin(2 * np.pi * 10.0 * t2)] * 2, axis=1)
+    s30_out = pipeline.subsonic_clean(s30, sr)
+    s10_out = pipeline.subsonic_clean(s10, sr)
+    mid_sl = slice(sr // 2, 3 * sr // 2)
+    atten_30_db = 20.0 * np.log10(float(np.sqrt(np.mean(s30_out[mid_sl] ** 2))) / float(np.sqrt(np.mean(s30[mid_sl] ** 2))))
+    atten_10_db = 20.0 * np.log10(float(np.sqrt(np.mean(s10_out[mid_sl] ** 2))) / float(np.sqrt(np.mean(s10[mid_sl] ** 2))))
+    assert atten_30_db > -0.65, f"30 Hz bass over-attenuated by subsonic_clean: {atten_30_db:.2f} dB"
+    assert atten_10_db < -20.0, f"10 Hz sub-rumble not rejected enough: {atten_10_db:.2f} dB"
+
+    # 2. Strictly causal 4x True Peak lookahead limiter: ZERO reverse-pumping at t = -10 ms before transient
+    bg = np.stack([0.20 * np.sin(2 * np.pi * 440.0 * t2)] * 2, axis=1).astype(np.float32)
+    imp_sig = bg.copy()
+    imp_sig[sr : sr + int(0.002 * sr)] += 1.00  # 2 ms transient peaking at ~1.20 at t = 1.000 s
+    lim_out = pipeline.transparent_limit(imp_sig, sr, threshold=0.78, ceiling=0.85)
+    pre_idx = sr - int(0.010 * sr)  # t = -10 ms before transient
+    pre_ratio = float(np.sqrt(np.mean(lim_out[pre_idx - 100 : pre_idx + 100] ** 2))) / float(
+        np.sqrt(np.mean(bg[pre_idx - 100 : pre_idx + 100] ** 2))
+    )
+    assert pre_ratio >= 0.998, f"Reverse pumping detected at t=-10 ms: ratio={pre_ratio:.4f}"
+    tp_lim = float(np.max(pipeline._true_peak_env(lim_out)))
+    assert tp_lim <= 0.851, f"4x True Peak exceeded ceiling: {tp_lim:.4f}"
+
+    # 3. Stereo-linked soft-min ensemble_inst_spec: rejects single-model vocal leak & preserves 100% L/R balance
+    inst_l = 0.25 * np.sin(2 * np.pi * 220.0 * t2) + 0.15 * np.sin(2 * np.pi * 660.0 * t2)
+    inst_r = 0.50 * inst_l  # deliberate 6 dB L/R stereo pan
+    model_a = np.stack([inst_l, inst_r], axis=1).astype(np.float32)
+    voc_leak = (0.20 * np.sin(2 * np.pi * 1350.0 * t2)).astype(np.float32)
+    model_b = model_a + np.stack([voc_leak, voc_leak * 0.5], axis=1)
+    ens_out = pipeline.ensemble_inst_spec(model_a, model_b, sr=sr)
+    assert ens_out.shape == model_a.shape
+    leak_err_db = 20.0 * np.log10(
+        float(np.sqrt(np.mean((ens_out[mid_sl] - model_a[mid_sl]) ** 2)))
+        / float(np.sqrt(np.mean(voc_leak[mid_sl] ** 2)))
+    )
+    assert leak_err_db < -25.0, f"ensemble_inst_spec failed to reject vocal leak: {leak_err_db:.1f} dB"
+    # L/R ratio must stay exact 2.0 (100% stereo-linked weights, zero L/R jitter)
+    lr_ratio = float(np.sqrt(np.mean(ens_out[mid_sl, 0] ** 2))) / float(np.sqrt(np.mean(ens_out[mid_sl, 1] ** 2)))
+    assert abs(lr_ratio - 2.0) < 0.02, f"Stereo L/R coherence broken: ratio={lr_ratio:.4f}"
+
+    # 4. Pure-SciPy BS.1770-4 measure_lufs matches FFmpeg loudnorm within +-0.35 LU
+    with tempfile.TemporaryDirectory(prefix="bandle_lufs_") as td_l:
+        p_wav = Path(td_l) / "lufs.wav"
+        seg_m = mix[sr * 12 : sr * 28]
+        sf.write(str(p_wav), seg_m, sr, subtype="FLOAT")
+        res_ln = subprocess.run(
+            ["ffmpeg", "-y", "-hide_banner", "-i", str(p_wav), "-af", "loudnorm=I=-14:TP=-1.5:LRA=9:print_format=json", "-f", "null", "-"],
+            capture_output=True, text=True, check=True,
+        )
+        import re as _re
+        ff_lufs = float(json.loads(_re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", res_ln.stderr, _re.S).group(0))["input_i"])
+        py_lufs = pipeline.measure_lufs(seg_m, sr)
+        assert py_lufs is not None and abs(py_lufs - ff_lufs) <= 0.35, f"BS.1770 LUFS mismatch: py={py_lufs} vs ffmpeg={ff_lufs}"
+
+    # 5. Waltz 3/4 _estimate_exact_comb_bpm (>94 BPM) must NOT jump to 15/16 alias (+6.67% error)
+    fps_w = 22050.0 / 128.0
+    for true_bpm in (120.0, 132.0):
+        n_w = int(round(24.0 * fps_w))
+        oenv_w = np.zeros(n_w, dtype=np.float32)
+        t_b = 60.0 / true_bpm
+        k = 0
+        while k * t_b * fps_w < n_w - 2:
+            idx_w = int(round(k * t_b * fps_w))
+            amp = 1.0 if (k % 3 == 0) else 0.55
+            oenv_w[idx_w] = amp
+            k += 1
+        est_bpm, _ = pipeline._estimate_exact_comb_bpm(oenv_w, fps_w, meter_hint=3)
+        assert abs(est_bpm - true_bpm) <= 0.5, f"Waltz 3/4 BPM failed: true={true_bpm}, est={est_bpm:.2f}"
+
+    # 6. Pure 60 Hz steady bass must NOT trigger false transient snap in refine_loop_boundaries
+    t24 = np.arange(sr * 24, dtype=np.float32) / sr
+    bass60 = np.stack([0.5 * np.sin(2 * np.pi * 60.0 * t24)] * 2, axis=1)
+    s_b, e_b = pipeline.refine_loop_boundaries(bass60, sr, 4.0, 20.0, snap_start=True)
+    assert abs(s_b - 4.0) < 1e-4, f"60 Hz steady bass caused false transient snap: {s_b}"
+
+    # 7. Closed-loop _retrocheck_loop_seam must pull +15/-15/-30/-50 ms real seam errors within +-4 ms!
+    t26 = np.arange(sr * 26, dtype=np.float32) / sr
+    bph = (t26 * 2.0) % 1.0  # exact 120 BPM (0.500 s/beat)
+    # Soft kick + crisp hi-hat/snare pulse + bass + pad
+    kick_r = 0.35 * np.exp(-bph * 18.0) * np.sin(2 * np.pi * 70.0 * t26)
+    hat_r = 0.14 * np.exp(-bph * 45.0) * np.sin(2 * np.pi * 1800.0 * t26)
+    pad_r = 0.15 * np.sin(2 * np.pi * 110.0 * t26) + 0.10 * np.sin(2 * np.pi * 330.0 * t26)
+    groove = np.stack([kick_r + hat_r + pad_r] * 2, axis=1).astype(np.float32)
+    s_true = 4.008  # Beat 1 + 8 ms offset
+    for inj_ms in (+15.0, -15.0, -30.0, -50.0):
+        bad_e = s_true + 16.000 + inj_ms / 1000.0
+        fixed_e, rep_err = pipeline._retrocheck_loop_seam(groove, sr, s_true, bad_e, bpm=120.0, meter_hint=4)
+        real_err_ms = (fixed_e - (s_true + 16.000)) * 1000.0
+        assert abs(real_err_ms) <= 4.0, (
+            f"Retrocheck failed for {inj_ms:+.0f} ms: residual={real_err_ms:+.1f} ms (reported {rep_err:+.1f} ms)"
+        )
+
+    # 8. overrides.json custom_order supports 'keys_guitar'
+    kg_ord, _ = pipeline.select_and_order_stems(
+        {k: v[: sr * 8] for k, v in full_stems.items()},
+        mix[: sr * 8],
+        sr,
+        custom_order=["drums", "keys_guitar", "vocals"],
+    )
+    assert kg_ord == ["drums", "keys_guitar", "vocals"], f"keys_guitar override dropped: {kg_ord}"
 
     # Verify vocal-guaranteed loop retry: a song with a LOUD instrumental break [12..28s]
     # and a slightly quieter sung chorus [32..48s] MUST switch off the instrumental break into singing!
@@ -300,7 +395,7 @@ def main() -> None:
         )
         assert e_inst2 == e_inst and inst_calls == calls_after_1, "Instrumental vocal_checked cache miss!"
 
-    print("OK — test_pipeline passed (chorus, vocal-guaranteed loop rescue, instrumental guard, vocal-breath align, ghost filter, order, seam weld, V12 studio DSP, zero-leak tags, cache, overrides).")
+    print("OK — test_pipeline passed (chorus, vocal-guaranteed loop rescue, instrumental guard, vocal-breath align, ghost filter, order, seam weld, V13 DSP: Linkwitz-Riley, causal 4x TP limiter, soft-min stereo ensemble, BS.1770 LUFS, 3/4 waltz comb, 60 Hz immunity, 1 ms seam retrocheck, zero-leak tags, cache, overrides).")
 
 
 if __name__ == "__main__":
