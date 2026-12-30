@@ -1596,24 +1596,49 @@ def process_track(
 
 
 def write_catalog(out_data_dir: Path, entries: list[dict[str, Any]]) -> Path:
+    dedup = {e["id"]: e for e in entries}
+    ordered = sorted(dedup.values(), key=lambda t: (str(t.get("artist", "")).lower(), str(t.get("title", "")).lower()))
     catalog = {
         "version": PIPELINE_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "count": len(entries),
-        "tracks": entries,
+        "count": len(ordered),
+        "tracks": ordered,
     }
     cat_path = out_data_dir / "catalog.json"
     cat_path.parent.mkdir(parents=True, exist_ok=True)
-    cat_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_path = out_data_dir / "catalog.json.tmp"
+    tmp_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_path, cat_path)
     return cat_path
 
 
 def find_audio_files(input_dir: Path, recursive: bool = True) -> list[Path]:
     it = input_dir.rglob("*") if recursive else input_dir.iterdir()
     return sorted(
-        p for p in it
-        if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
+        (p for p in it if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS),
+        key=lambda p: str(p).lower(),
     )
+
+
+def _is_settled_for_processing(src: Path, settle_sec: float) -> bool:
+    """Avoid reading half-written files while a parallel downloader writes into inputs/<artist>/."""
+    if settle_sec <= 0:
+        return True
+    try:
+        st = src.stat()
+        if st.st_size < 16_384 or (time.time() - st.st_mtime) < settle_sec:
+            return False
+        for sibling in src.parent.iterdir():
+            if not sibling.is_file():
+                continue
+            low = sibling.name.lower()
+            if ".part" in low or sibling.suffix.lower() in {".ytdl", ".tmp", ".temp", ".webm"}:
+                return False
+            if (time.time() - sibling.stat().st_mtime) < settle_sec:
+                return False
+    except OSError:
+        return False
+    return True
 
 
 def main() -> int:
@@ -1626,6 +1651,8 @@ def main() -> int:
     parser.add_argument("--clip-sec", type=float, default=14.0, help="Durée cible des extraits en secondes (défaut: 14)")
     parser.add_argument("--limit", type=int, default=0, help="Limiter au N premiers morceaux (0 = tous)")
     parser.add_argument("--top-level", action="store_true", help="Ne scanner que la racine de input_dir (ignorer les sous-dossiers)")
+    parser.add_argument("--settle-sec", type=float, default=0.0, help="Ignorer les dossiers modifiés il y a moins de N secondes (téléchargement en cours)")
+    parser.add_argument("--watch", action="store_true", help="Rescanner par ordre alphabétique jusqu'à fin des téléchargements")
     parser.add_argument("--force", action="store_true", help="Recalculer même si déjà en cache")
     parser.add_argument("--no-year-lookup", action="store_true", help="Désactiver la recherche en ligne de l'année de sortie")
     parser.add_argument("--show-titles", action="store_true", help="Afficher artiste/titre dans la console (sinon mode aveugle)")
@@ -1635,62 +1662,134 @@ def main() -> int:
         print(f"Erreur : dossier introuvable : {args.input_dir}", file=sys.stderr)
         return 1
 
-    files = find_audio_files(args.input_dir, recursive=not args.top_level)
-    if args.limit > 0:
-        files = files[: args.limit]
-    if not files:
-        print(f"Aucun fichier audio trouvé dans {args.input_dir}", file=sys.stderr)
-        return 1
-
     overrides: dict[str, Any] = {}
     if args.overrides.exists():
         overrides = json.loads(args.overrides.read_text(encoding="utf-8"))
 
-    print(f"Bandle FR pipeline — {len(files)} morceau(x) détecté(s) | modèle: {args.model}")
+    initial_files = find_audio_files(args.input_dir, recursive=not args.top_level)
+    if not initial_files and not args.watch:
+        print(f"Aucun fichier audio trouvé dans {args.input_dir}", file=sys.stderr)
+        return 1
+
+    print(f"Bandle FR pipeline v{PIPELINE_VERSION} — {len(initial_files)} morceau(x) détecté(s) | modèle: {args.model}", flush=True)
     if not args.show_titles:
-        print("Mode aveugle actif (zéro spoil dans la console ; --show-titles pour afficher les noms).")
+        print("Mode aveugle actif (zéro spoil dans la console ; --show-titles pour afficher les noms).", flush=True)
+    if args.watch or args.settle_sec > 0:
+        print(f"Mode parallèle actif : ordre alphabétique A->Z, garde téléchargement={args.settle_sec:.0f}s, watch={args.watch}", flush=True)
 
     vocal_fn, inst_fn = make_ai_separator(args.model, args.models_dir)
     year_cache = args.models_dir / "year_cache.json"
-    entries: list[dict[str, Any]] = []
-    errors = 0
 
-    for idx, src in enumerate(files, start=1):
-        tid = file_fingerprint(src)
-        label = f"{src.stem}" if args.show_titles else tid
+    # Pre-seed with valid existing catalog entries so periodic atomic flushes grow monotonically
+    entries_by_id: dict[str, dict[str, Any]] = {}
+    existing_cat = args.out / "catalog.json"
+    if existing_cat.exists() and not args.force:
         try:
-            entry = process_track(
-                src_path=src,
-                out_data_dir=args.out,
-                separate_fn=inst_fn,
-                vocal_separate_fn=vocal_fn,
-                model_name=args.model,
-                clip_sec=args.clip_sec,
-                override=overrides.get(tid),
-                force=args.force,
-                year_cache_path=year_cache,
-                enable_year_lookup=not args.no_year_lookup,
-            )
-            if entry is None:
-                print(f"[{idx:03d}/{len(files):03d}] {label} — exclu (override)")
-                continue
-            entries.append(entry)
-            chain = " -> ".join(s["instrument"] for s in entry["steps"])
-            yr_tag = f" | {entry['year']}" if entry.get("year") else ""
-            warn_tag = f" | ⚠️ {entry['quality_warning']}" if entry.get("quality_warning") else ""
-            print(f"[{idx:03d}/{len(files):03d}] {label} — {len(entry['steps'])} étapes ({chain}) | {entry['duration']}s @ {entry['start_sec']}s{yr_tag}{warn_tag}")
-        except Exception as exc:
-            errors += 1
-            print(f"[{idx:03d}/{len(files):03d}] {label} — ERREUR: {exc}", file=sys.stderr)
+            old = json.loads(existing_cat.read_text(encoding="utf-8"))
+            if old.get("version") == PIPELINE_VERSION:
+                for e in old.get("tracks", []):
+                    needed = [s["file"] for s in e.get("steps", [])] + ([e["reveal"]] if e.get("reveal") else [])
+                    if needed and all((args.out / rel).exists() for rel in needed):
+                        entries_by_id[e["id"]] = e
+        except Exception:
+            pass
 
-    cat_path = write_catalog(args.out, entries)
+    errors = 0
+    done_ids: set[str] = set()
+    computed_total = 0
+    t_batch_start = time.perf_counter()
+    idle_passes = 0
+    pass_num = 0
+
+    while True:
+        pass_num += 1
+        files = find_audio_files(args.input_dir, recursive=not args.top_level)
+        if args.limit > 0:
+            files = files[: args.limit]
+
+        newly_handled = 0
+        skipped_active = 0
+        if pass_num > 1:
+            print(f"\n--- Passe #{pass_num} ({len(files)} fichiers détectés, {len(entries_by_id)} prêts) ---", flush=True)
+
+        for idx, src in enumerate(files, start=1):
+            if not _is_settled_for_processing(src, args.settle_sec):
+                skipped_active += 1
+                continue
+
+            tid = file_fingerprint(src)
+            if tid in done_ids and not args.force:
+                continue
+
+            label = f"{src.stem}" if args.show_titles else tid
+            was_cached = (args.out / "tracks" / tid / "meta.json").exists() and not args.force
+            t0 = time.perf_counter()
+            try:
+                entry = process_track(
+                    src_path=src,
+                    out_data_dir=args.out,
+                    separate_fn=inst_fn,
+                    vocal_separate_fn=vocal_fn,
+                    model_name=args.model,
+                    clip_sec=args.clip_sec,
+                    override=overrides.get(tid),
+                    force=args.force,
+                    year_cache_path=year_cache,
+                    enable_year_lookup=not args.no_year_lookup,
+                )
+                done_ids.add(tid)
+                newly_handled += 1
+                if entry is None:
+                    print(f"[{idx:04d}/{len(files):04d}] {label} — exclu (override)", flush=True)
+                    continue
+                entries_by_id[entry["id"]] = entry
+                dt = time.perf_counter() - t0
+                if not was_cached or dt > 1.5:
+                    computed_total += 1
+                chain = " -> ".join(s["instrument"] for s in entry["steps"])
+                yr_tag = f" | {entry['year']}" if entry.get("year") else ""
+                warn_tag = f" | ⚠️ {entry['quality_warning']}" if entry.get("quality_warning") else ""
+                speed_tag = " [cache]" if dt < 1.5 else f" ({dt:.1f}s)"
+                print(
+                    f"[{idx:04d}/{len(files):04d}] {label} — {len(entry['steps'])} étapes ({chain}) | {entry['duration']}s @ {entry['start_sec']}s{yr_tag}{speed_tag}{warn_tag}",
+                    flush=True,
+                )
+                if computed_total > 0 and computed_total % 25 == 0 and dt >= 1.5:
+                    write_catalog(args.out, list(entries_by_id.values()))
+                    elapsed = time.perf_counter() - t_batch_start
+                    avg_s = elapsed / computed_total
+                    rem = max(0, len(files) - len(done_ids))
+                    print(
+                        f"  >>> Checkpoint catalog.json: {len(entries_by_id)} titres prêts | moy {avg_s:.1f}s/titre | reste ~{rem} (~{rem * avg_s / 60:.0f} min) | erreurs={errors}",
+                        flush=True,
+                    )
+            except Exception as exc:
+                errors += 1
+                print(f"[{idx:04d}/{len(files):04d}] {label} — ERREUR: {exc}", file=sys.stderr, flush=True)
+
+        cat_path = write_catalog(args.out, list(entries_by_id.values()))
+        if not args.watch:
+            break
+
+        if newly_handled == 0 and skipped_active == 0:
+            idle_passes += 1
+            if idle_passes >= 3:
+                print(f"\nFin du mode watch : 3 passes consécutives sans nouveau téléchargement.", flush=True)
+                break
+            print(f"En attente de nouveaux téléchargements (passe vide {idle_passes}/3, pause 20s)...", flush=True)
+        else:
+            idle_passes = 0
+            print(f"Fin passe #{pass_num} : {len(entries_by_id)} prêts, {skipped_active} en cours de téléchargement — rescan dans 20s...", flush=True)
+        time.sleep(20.0)
+
+    entries = list(entries_by_id.values())
     flagged = [e for e in entries if e.get("quality_warning")]
-    print(f"\nTerminé : {len(entries)} titre(s) prêts dans {cat_path} ({errors} erreur(s), {len(flagged)} alerte(s) qualité source).")
+    print(f"\nTerminé : {len(entries)} titre(s) prêts dans {cat_path} ({errors} erreur(s), {len(flagged)} alerte(s) qualité source).", flush=True)
     if flagged:
-        print("Alertes qualité source (fichiers d'origine sourds/compressés) :")
+        print("Alertes qualité source (fichiers d'origine sourds/compressés) :", flush=True)
         for e in flagged:
             lbl = f"{e['artist']} - {e['title']}" if args.show_titles else e["id"]
-            print(f"  - {lbl} : {e['quality_warning']}")
+            print(f"  - {lbl} : {e['quality_warning']}", flush=True)
     return 0 if errors == 0 else 2
 
 
