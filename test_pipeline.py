@@ -112,6 +112,7 @@ def main() -> None:
         assert entry["artist"] == "Jean-Jacques Test", f"Unexpected artist: {entry['artist']}"
         assert entry["title"] == "Ma Chanson Secrete", f"Unexpected title: {entry['title']}"
         assert 9.0 <= entry["start_sec"] <= 35.0, f"Hook landed outside chorus zone: {entry['start_sec']}"
+        assert 14.5 <= entry["duration"] <= 26.5, f"Expected 8-16 bar long loop (~15-25s), got {entry['duration']}s"
 
         instruments = [s["instrument"] for s in entry["steps"]]
         assert instruments == ["drums", "bass", "piano", "vocals"], f"Unexpected stem order/filtering: {instruments}"

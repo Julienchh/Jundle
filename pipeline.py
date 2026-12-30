@@ -50,6 +50,9 @@ SAMPLE_RATE = 44100
 PAD_SEC = 3.0
 PICKUP_SEARCH_SEC = 0.85
 LOOP_MARGIN_SEC = 0.25
+MIN_LOOP_SEC = 15.0
+MAX_LOOP_SEC = 25.5
+TARGET_LOOP_SEC = 19.0
 MIN_LOOP_VOCAL_DB = -14.5
 MIN_LOOP_VOCAL_ACTIVE = 0.45
 
@@ -400,15 +403,16 @@ def _finalize_candidate(
     bpm: int,
     target_sec: float,
 ) -> tuple[float, float, int]:
-    """Clamp duration, measure exact local loop period T, and phase-lock loop boundaries to +-1 ms."""
+    """Clamp duration, measure exact local loop period T (8-16 bars, 15-25.5s), and phase-lock to +-1 ms."""
     total_sec = len(stereo) / sr
+    eff_target = max(target_sec, TARGET_LOOP_SEC)
     dur = end_sec - start_sec
-    if dur < 7.5:
-        end_sec = min(total_sec, start_sec + target_sec)
-    elif dur > 20.0:
-        end_sec = start_sec + target_sec
+    if dur < 13.5:
+        end_sec = min(total_sec, start_sec + eff_target)
+    elif dur > MAX_LOOP_SEC + 1.5:
+        end_sec = start_sec + eff_target
 
-    start_sec, end_sec, local_bpm = find_exact_local_loop(stereo, sr, start_sec, end_sec - start_sec, target_sec=target_sec)
+    start_sec, end_sec, local_bpm = find_exact_local_loop(stereo, sr, start_sec, end_sec - start_sec, target_sec=eff_target)
     if local_bpm > 0:
         bpm = local_bpm
     start_sec, end_sec = refine_loop_boundaries(stereo, sr, start_sec, end_sec)
@@ -536,19 +540,19 @@ def detect_candidate_segments(
     rise_n = _normalize_01(energy_rise)
     entrance_score = 0.60 * sec_nov + 0.40 * rise_n
 
-    # Strictly musical phrase lengths (powers of 2 bars: 4, 8, or 16 bars; 8s-18.5s keeps loops tight & punchy!)
+    # Strictly musical phrase lengths (8 or 16 bars in 14.5s-25.5s so players get a full recognizable phrase!)
+    eff_target = max(target_sec, TARGET_LOOP_SEC)
     if use_beats and avg_unit > 0.1:
-        bar_multiples = (4, 8, 16)
         cand_lengths = [
             bars * meter
-            for bars in bar_multiples
-            if 7.8 <= bars * meter * avg_unit <= 18.5 and bars * meter < n - meter
+            for bars in (8, 16)
+            if 14.5 <= bars * meter * avg_unit <= MAX_LOOP_SEC and bars * meter < n - meter
         ]
         if not cand_lengths:
-            fallback_bars = min(bar_multiples, key=lambda bars: abs(bars * meter * avg_unit - target_sec))
+            fallback_bars = min((4, 8, 16), key=lambda bars: abs(bars * meter * avg_unit - eff_target))
             cand_lengths = [min(n - 2, fallback_bars * meter)]
     else:
-        cand_lengths = [max(8, min(n - 2, int(round(target_sec / max(avg_unit, 0.25)))))]
+        cand_lengths = [max(8, min(n - 2, int(round(eff_target / max(avg_unit, 0.25)))))]
 
     best_overall_score = -1.0
     best_range: tuple[float, float] | None = None
@@ -606,7 +610,7 @@ def detect_candidate_segments(
             downbeat_mask[:] = 1.0
 
         est_dur = clip_units * avg_unit
-        dur_pref = math.exp(-(((est_dur - target_sec) / 7.0) ** 2))
+        dur_pref = math.exp(-(((est_dur - eff_target) / 7.5) ** 2))
 
         combined = (
             (0.30 * rep_n + 0.34 * rms_n + 0.16 * ent_n + 0.12 * wrap_score + 0.08 * voc_n)
@@ -665,18 +669,18 @@ def find_exact_local_loop(
     sr: int,
     approx_start_sec: float,
     approx_dur_sec: float,
-    target_sec: float = 13.0,
+    target_sec: float = TARGET_LOOP_SEC,
 ) -> tuple[float, float, int]:
-    """Measure the TRUE physical 4-bar / 8-bar loop period T directly from local chorus autocorrelation.
+    """Measure the TRUE physical 8-bar / 16-bar loop period T directly from local chorus autocorrelation.
 
-    Finds the shortest fundamental phrase period T_base in [5.8s .. 13.2s] (where BOTH rhythm AND
-    chord harmony repeat strongly) and strictly chooses either T_base (4 bars) or 2 * T_base (8 bars)
-    inside [7.8s .. 17.5s] — eliminating 4:3 BPM errors (Papaoutai), 3/4 waltz errors (La Bohème),
-    accelerando drift (Connemara), and broken 5.5-bar / 6-bar cuts!
+    Finds the shortest fundamental 4-bar phrase period T_base in [5.8s .. 13.2s] (where BOTH rhythm
+    AND chord harmony repeat strongly) and scales strictly by a power-of-2 multiple (2*T = 8 bars or
+    4*T = 16 bars) targeting [15.0s .. 25.5s] — giving players a full, rich chorus phrase while
+    preserving exact beat & harmonic loop closure.
     """
     total_sec = len(stereo) / sr
     win_start = max(0.0, approx_start_sec - 2.0)
-    win_end = min(total_sec, approx_start_sec + 26.0)
+    win_end = min(total_sec, approx_start_sec + 38.0)
     if win_end - win_start < 12.0:
         return approx_start_sec, min(total_sec, approx_start_sec + approx_dur_sec), 0
 
@@ -698,9 +702,9 @@ def find_exact_local_loop(
     ac_full = np.correlate(o_z, o_z, mode="full")[n_f - 1 :]
     ac_norm = ac_full / (float(ac_full[0]) + 1e-8)
 
-    # Compute unbiased onset + chroma repetition score across [5.8s .. 17.6s] (ZERO 14s length bias!)
+    # Compute unbiased onset + chroma repetition score across [5.8s .. 26.0s]
     min_lag = int(round(5.8 * fps))
-    max_lag = min(n_f - int(round(2.0 * fps)), int(round(17.6 * fps)))
+    max_lag = min(n_f - int(round(2.0 * fps)), int(round(26.0 * fps)))
     if max_lag <= min_lag + 10:
         return approx_start_sec, min(total_sec, approx_start_sec + approx_dur_sec), 0
 
@@ -730,7 +734,6 @@ def find_exact_local_loop(
     base_max = float(np.max(base_joint))
     strong_idxs = np.where(base_joint >= 0.88 * base_max)[0]
     if len(strong_idxs) > 0:
-        # Take the local peak around the earliest strong cluster
         first_cluster_end = int(strong_idxs[0]) + int(round(0.6 * fps))
         cluster = strong_idxs[strong_idxs <= first_cluster_end]
         base_idx = int(cluster[int(np.argmax(base_joint[cluster]))])
@@ -738,27 +741,41 @@ def find_exact_local_loop(
         base_idx = int(np.argmax(base_joint))
     t_base = float(lags_sec[base_idx])
 
-    # Step 2: strictly choose T_base (4 bars) OR 2 * T_base (8 bars) inside [7.8s .. 17.5s]!
-    best_lag_sec = t_base
-    dbl_sec = 2.0 * t_base
-    if t_base < 7.8:
-        # 4-bar phrase is <7.8s (fast tempo like Téléphone 144 BPM or Cabrel 152 BPM) -> MUST use 8 bars!
-        if dbl_sec <= 17.5:
-            dbl_target = int(round(dbl_sec * fps)) - min_lag
-            lo_d = max(0, dbl_target - 5)
-            hi_d = min(n_lags - 1, dbl_target + 5)
-            best_lag_sec = float(lags_sec[lo_d + int(np.argmax(joint[lo_d : hi_d + 1]))])
-        else:
-            best_lag_sec = approx_dur_sec
-    elif dbl_sec <= 17.4:
-        # Both 4-bar (~8-8.7s) and 8-bar (~16-17.4s) fit: upgrade to 8-bar if onset lock remains strong!
-        dbl_target = int(round(dbl_sec * fps)) - min_lag
-        lo_d = max(0, dbl_target - 5)
-        hi_d = min(n_lags - 1, dbl_target + 5)
+    # Step 2: strictly choose power-of-2 multiple (8 bars = 2*T or 16 bars = 4*T) targeting [15.0s .. 25.5s]!
+    def _snap_mult(mult_sec: float) -> float:
+        if mult_sec > max_lag / fps:
+            return mult_sec
+        tgt = int(round(mult_sec * fps)) - min_lag
+        lo_d = max(0, tgt - 6)
+        hi_d = min(n_lags - 1, tgt + 6)
         if lo_d <= hi_d:
-            d_idx = lo_d + int(np.argmax(joint[lo_d : hi_d + 1]))
-            if float(onset_scores[d_idx]) >= 0.72 * float(onset_scores[base_idx]) and float(joint[d_idx]) >= 0.75 * float(joint[base_idx]):
-                best_lag_sec = float(lags_sec[d_idx])
+            d_idx = lo_d + int(np.argmax(onset_scores[lo_d : hi_d + 1]))
+            if float(onset_scores[d_idx]) >= 0.25:
+                return float(lags_sec[d_idx])
+        return mult_sec
+
+    dbl_sec = 2.0 * t_base
+    quad_sec = 4.0 * t_base
+    avail = max(0.0, total_sec - approx_start_sec - 0.5)
+
+    if t_base >= MIN_LOOP_SEC:
+        best_lag_sec = t_base
+    elif MIN_LOOP_SEC <= dbl_sec <= MAX_LOOP_SEC and dbl_sec <= avail:
+        best_lag_sec = _snap_mult(dbl_sec)
+    elif dbl_sec < MIN_LOOP_SEC:
+        # Fast tempo (>128 BPM): upgrade to 16 bars (4*T) when it fits <= 26.5s, else keep full 8 bars (2*T)
+        if quad_sec <= MAX_LOOP_SEC + 1.0 and quad_sec <= avail:
+            best_lag_sec = _snap_mult(quad_sec)
+        elif dbl_sec <= avail:
+            best_lag_sec = _snap_mult(dbl_sec)
+        else:
+            best_lag_sec = t_base
+    else:
+        # Slow ballad (72-76 BPM -> 2*T ~ 25.6..26.5s): allow full 8 bars up to 26.5s
+        if dbl_sec <= MAX_LOOP_SEC + 1.0 and dbl_sec <= avail:
+            best_lag_sec = _snap_mult(dbl_sec)
+        else:
+            best_lag_sec = t_base
 
     lo_b, hi_b = int(round(0.34 * fps)), min(n_f - 1, int(round(0.95 * fps)))
     local_bpm = int(round(60.0 * fps / (lo_b + int(np.argmax(ac_norm[lo_b:hi_b]))))) if hi_b > lo_b else 0
@@ -1500,7 +1517,12 @@ def _prepare_track_cpu(
                     or ("start_sec" in override)
                     or ("order" in override)
                 )
-                if vocal_ok and all((out_data_dir / rel).exists() for rel in needed):
+                dur_ok = (
+                    bool(existing.get("long_loop_checked"))
+                    or float(entry.get("duration", 0.0)) >= MIN_LOOP_SEC
+                    or ("start_sec" in override)
+                )
+                if vocal_ok and dur_ok and all((out_data_dir / rel).exists() for rel in needed):
                     changed = False
                     if entry.get("artist") == "Inconnu":
                         fresh_meta = extract_metadata(src_path)
@@ -1664,12 +1686,13 @@ def _separate_track_gpu(
                 scan_s = max(0.0, total_sec * 0.08)
                 scan_e = min(total_sec, total_sec * 0.92)
                 s0_i, s1_i = int(round(scan_s * sr)), int(round(scan_e * sr))
-                if s1_i - s0_i > int(clip_sec * sr):
+                scan_target = min(max(clip_sec, TARGET_LOOP_SEC), max(clip_sec, (scan_e - scan_s) * 0.75))
+                if s1_i - s0_i > int(scan_target * sr):
                     scan_arr = stereo[s0_i:s1_i].copy()
                     s_out = _invoke(probe_fn, scan_arr, "vocal_scan.wav")
                     if "vocals" in s_out:
                         voc_scan = _fit_stereo(s_out["vocals"], len(scan_arr))
-                        found = _find_sung_segment_from_vocals(voc_scan, scan_arr, scan_s, sr, clip_sec)
+                        found = _find_sung_segment_from_vocals(voc_scan, scan_arr, scan_s, sr, scan_target)
                         if found is not None:
                             rs, re_t, _ = found
                             if len(downbeat_times) > 0:
@@ -1967,6 +1990,7 @@ def _export_track_cpu(
             {
                 "cache_key": cache_key,
                 "vocal_checked": True,
+                "long_loop_checked": True,
                 "vocal_switched": bool(gpu_out.get("vocal_switched")),
                 "entry": entry,
                 "stem_stats": stem_stats,
