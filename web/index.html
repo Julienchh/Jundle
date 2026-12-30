@@ -3,201 +3,439 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0f17">
-  <title>Bandle FR — Blind Test Voiture</title>
-  <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
+  <meta name="theme-color" content="#161513">
+  <title>Jundle — Blind test chanson française</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="icon.svg" alt="">
-      <span>Bandle FR</span>
-    </div>
-    <div class="badges">
-      <span id="badge-net" class="pill">…</span>
-      <span id="badge-cache" class="pill accent">0 hors-ligne</span>
-    </div>
-  </header>
+  <div class="app-shell">
+    <!-- Barre latérale sur ordinateur / barre supérieure + onglets en bas sur mobile -->
+    <aside class="rail" aria-label="Navigation principale">
+      <header class="rail-header">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="14" fill="#23211e" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.25"/>
+            <circle cx="16" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-opacity="0.16" stroke-width="1"/>
+            <circle cx="16" cy="16" r="5.5" fill="#e86440"/>
+            <circle cx="16" cy="16" r="1.75" fill="#161513"/>
+          </svg>
+          <span class="brand-name">Jundle</span>
+        </div>
 
-  <main>
-    <!-- TAB 1 : JOUER -->
-    <section id="view-play" class="view active" aria-label="Jeu">
-      <div id="empty-catalog" class="card empty-state hidden">
-        <h2>Aucun morceau prêt</h2>
-        <p id="empty-msg">Lancez le pipeline sur votre PC puis copiez <code>dist/data</code> sur le NAS.</p>
-        <button id="btn-reload-cat" class="btn btn-sm">Recharger le catalogue</button>
-      </div>
+        <div class="status-strip" aria-live="polite">
+          <span id="badge-net" class="status-item">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="status-text">Connexion</span>
+          </span>
+          <span class="status-sep" aria-hidden="true">·</span>
+          <span id="badge-cache" class="status-item mono-num">0 hors-ligne</span>
+          <span id="sep-viewers" class="status-sep hidden" aria-hidden="true">·</span>
+          <span id="badge-viewers" class="status-item mono-num hidden"></span>
+        </div>
+      </header>
 
-      <div id="game-area" class="hidden">
-        <div class="card">
-          <div class="round-header">
-            <span id="round-label" class="round-title">Manche #1</span>
-            <div class="badges">
-              <span id="track-year-pill" class="pill warn hidden">📅 —</span>
-              <span id="track-source-pill" class="pill">NAS</span>
+      <nav id="bottom-nav" class="rail-nav" aria-label="Sections">
+        <span class="rail-section-label">Navigation</span>
+        <button class="nav-btn active" type="button" data-tab="play">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/></svg>
+          <span>Jouer</span>
+        </button>
+        <button class="nav-btn" type="button" data-tab="offline">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>Hors-ligne</span>
+        </button>
+        <button class="nav-btn" type="button" data-tab="settings">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>
+          <span>Partie</span>
+        </button>
+        <button id="nav-admin" class="nav-btn hidden" type="button" data-tab="admin">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+          <span>Catalogue</span>
+        </button>
+      </nav>
+    </aside>
+
+    <main class="workspace">
+      <!-- TAB 1 : JOUER -->
+      <section id="view-play" class="view active" aria-label="Jeu">
+        <div id="empty-catalog" class="card empty-state hidden">
+          <svg class="empty-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/></svg>
+          <h2>Aucun morceau prêt</h2>
+          <p id="empty-msg" class="muted">Lancez le pipeline sur votre ordinateur puis copiez les extraits dans votre dossier de données.</p>
+          <button id="btn-reload-cat" class="btn btn-secondary btn-sm" type="button">Recharger le catalogue</button>
+        </div>
+
+        <div id="game-area" class="play-layout hidden">
+          <!-- Colonne principale : Platine vinyle, révélation et commandes voiture -->
+          <div class="play-stage">
+            <article class="card deck-card">
+              <div class="deck-top">
+                <span id="round-label" class="mono-meta">Manche 01</span>
+                <div class="deck-meta">
+                  <span id="track-year-pill" class="mono-meta meta-year hidden">—</span>
+                  <span id="track-meta-sep" class="meta-sep hidden" aria-hidden="true">·</span>
+                  <span id="track-source-pill" class="status-item mono-meta">
+                    <span class="dot" aria-hidden="true"></span>
+                    <span class="status-text">NAS</span>
+                  </span>
+                </div>
+              </div>
+
+              <div class="platter-stage">
+                <div id="turntable" class="turntable" aria-hidden="true">
+                  <svg class="vinyl-svg" viewBox="0 0 240 240">
+                    <!-- Plateau discret -->
+                    <circle cx="116" cy="122" r="102" fill="#12110f" stroke="#efe9de" stroke-opacity="0.08" stroke-width="1"/>
+                    <!-- Disque 45 tours (tourne uniquement en lecture) -->
+                    <g id="vinyl-disc" class="vinyl-disc">
+                      <circle cx="116" cy="122" r="98" fill="#171614" stroke="#efe9de" stroke-opacity="0.16" stroke-width="1.2"/>
+                      <circle cx="116" cy="122" r="95" fill="none" stroke="#efe9de" stroke-opacity="0.06" stroke-width="1"/>
+                      <!-- Reflet satiné neutre du vinyle pressé -->
+                      <clipPath id="vinyl-ring-clip">
+                        <circle cx="116" cy="122" r="96"/>
+                      </clipPath>
+                      <g clip-path="url(#vinyl-ring-clip)">
+                        <polygon points="116,122 52,24 102,16" fill="#efe9de" fill-opacity="0.045"/>
+                        <polygon points="116,122 180,220 130,228" fill="#efe9de" fill-opacity="0.035"/>
+                      </g>
+                      <!-- Micro-sillons de fond -->
+                      <circle cx="116" cy="122" r="91" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                      <circle cx="116" cy="122" r="85" fill="none" stroke="#efe9de" stroke-opacity="0.045" stroke-width="0.75"/>
+                      <circle cx="116" cy="122" r="79" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                      <circle cx="116" cy="122" r="73" fill="none" stroke="#efe9de" stroke-opacity="0.045" stroke-width="0.75"/>
+                      <circle cx="116" cy="122" r="67" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                      <circle cx="116" cy="122" r="61" fill="none" stroke="#efe9de" stroke-opacity="0.045" stroke-width="0.75"/>
+                      <circle cx="116" cy="122" r="55" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                      <!-- Anneaux dynamiques : 1 anneau par instrument du morceau -->
+                      <g id="vinyl-grooves"></g>
+                      <!-- Macaron central style 45 tours français -->
+                      <circle cx="116" cy="122" r="41" fill="#ebe3d4"/>
+                      <clipPath id="label-clip">
+                        <circle cx="116" cy="122" r="41"/>
+                      </clipPath>
+                      <g clip-path="url(#label-clip)">
+                        <rect x="75" y="81" width="82" height="26" fill="#d95936"/>
+                        <line x1="75" y1="107" x2="157" y2="107" stroke="#161513" stroke-opacity="0.16" stroke-width="0.75"/>
+                        <text x="116" y="99" text-anchor="middle" fill="#efe9de" font-family="'JetBrains Mono', monospace" font-size="7.2" font-weight="500" letter-spacing="1.6">JUNDLE</text>
+                      </g>
+                      <circle cx="116" cy="122" r="38" fill="none" stroke="#161513" stroke-opacity="0.14" stroke-width="0.75"/>
+                      <text id="vinyl-label-num" x="116" y="141" text-anchor="middle" fill="#161513" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="500">N° 01</text>
+                      <text id="vinyl-label-sub" x="116" y="153" text-anchor="middle" fill="#4a4239" font-family="'JetBrains Mono', monospace" font-size="8" font-weight="400">1 / 5</text>
+                      <!-- Axe central -->
+                      <circle cx="116" cy="122" r="5.5" fill="#161513"/>
+                      <circle cx="116" cy="122" r="2.2" fill="#8a847a"/>
+                    </g>
+                    <!-- Bras de lecture minimaliste (parqué hors du disque à l'arrêt) -->
+                    <g id="tonearm" class="tonearm">
+                      <circle cx="218" cy="34" r="10.5" fill="#262421" stroke="#efe9de" stroke-opacity="0.16" stroke-width="1"/>
+                      <circle cx="218" cy="34" r="3.5" fill="#8a847a"/>
+                      <line x1="218" y1="34" x2="215" y2="132" stroke="#aaa398" stroke-width="2.2" stroke-linecap="round"/>
+                      <line x1="215" y1="132" x2="206" y2="152" stroke="#efe9de" stroke-width="2.8" stroke-linecap="round"/>
+                      <circle cx="206" cy="152" r="2.3" fill="#e86440"/>
+                    </g>
+                  </svg>
+                </div>
+
+                <div class="deck-readout">
+                  <div id="mystery-readout" class="mystery-readout">
+                    <div id="step-eyebrow" class="mono-meta">Piste 1 sur 5</div>
+                    <h1 id="step-caption" class="deck-title">Batterie</h1>
+                    <p id="step-hint" class="deck-sub">Extrait en boucle calé sur le tempo</p>
+                  </div>
+
+                  <div id="reveal-card" class="reveal-block hidden" aria-live="polite">
+                    <div id="reveal-artist" class="reveal-artist"></div>
+                    <h1 id="reveal-title" class="reveal-title"></h1>
+                    <div id="reveal-meta" class="reveal-meta mono-meta"></div>
+                    <div id="award-box" class="award-grid hidden"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="scrubber-block">
+                <div
+                  id="progress-bar"
+                  class="progress-bar"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Position dans la boucle audio"
+                  aria-valuemin="0"
+                  aria-valuemax="16"
+                  aria-valuenow="0"
+                >
+                  <div id="progress-fill" class="progress-fill"></div>
+                </div>
+                <div class="scrubber-meta">
+                  <span id="time-now" class="mono-num">0:00</span>
+                  <div id="vu-meter" class="vu-meter" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span>
+                  </div>
+                  <span id="time-total" class="mono-num">0:16</span>
+                </div>
+              </div>
+            </article>
+
+            <div class="controls" aria-label="Commandes de lecture">
+              <button id="btn-play" class="btn btn-primary" type="button">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                <span class="btn-label">Écouter</span>
+              </button>
+
+              <button id="btn-add-step" class="btn btn-secondary btn-step-next" type="button">
+                <span class="btn-lead">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
+                  <span class="btn-label">Ajouter un instrument</span>
+                </span>
+                <span id="btn-add-step-count" class="mono-meta btn-count">2 / 5</span>
+              </button>
+
+              <div class="btn-row">
+                <button id="btn-reveal" class="btn btn-quiet" type="button">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+                  <span>Révéler</span>
+                </button>
+                <button id="btn-next-track" class="btn btn-quiet" type="button">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg>
+                  <span>Suivant</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div id="steps-grid" class="steps-grid"></div>
+          <!-- Colonne compagne : Console multi-pistes et propositions -->
+          <div class="play-console">
+            <section class="card mixer-card" aria-label="Pistes d'instruments">
+              <div class="card-head">
+                <h2>Pistes du morceau</h2>
+                <span id="steps-counter" class="mono-meta">1 / 5</span>
+              </div>
+              <div id="steps-grid" class="mixer-list"></div>
+            </section>
 
-          <div class="progress-wrap">
-            <div id="progress-bar" class="progress-bar" role="slider" aria-label="Progression audio">
-              <div id="progress-fill" class="progress-fill"></div>
+            <section id="guess-card" class="card guess-card hidden" aria-label="Proposer une réponse">
+              <div class="card-head">
+                <h2>Proposition</h2>
+                <span id="guess-count" class="mono-meta"></span>
+              </div>
+              <form id="guess-form" class="guess-form" autocomplete="off">
+                <div class="input-wrap">
+                  <svg class="ico input-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input id="guess-input" class="input has-ico" type="search" placeholder="Artiste ou titre" autocomplete="off" spellcheck="false" aria-label="Artiste ou titre">
+                </div>
+                <button type="submit" class="btn btn-secondary btn-sm">Valider</button>
+              </form>
+              <div id="guess-suggestions" class="suggestions"></div>
+              <div id="guess-history" class="guess-history"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2 : HORS-LIGNE -->
+      <section id="view-offline" class="view" aria-label="Téléchargement hors-ligne">
+        <div class="page-head">
+          <h1 class="page-title">Hors-ligne</h1>
+          <p class="page-lead">Téléchargez des morceaux en Wi-Fi avant le départ pour jouer sans réseau en voiture</p>
+        </div>
+
+        <div class="offline-stack">
+          <div class="card">
+            <div class="card-head">
+              <h2>Bibliothèque embarquée</h2>
+              <span id="stat-pct" class="mono-meta">0 %</span>
             </div>
-            <div class="progress-meta">
-              <span id="time-now">0:00</span>
-              <span id="step-caption">Étape 1</span>
-              <span id="time-total">0:16</span>
+
+            <div class="capacity-figures">
+              <span id="stat-cached" class="stat-figure">0</span>
+              <span class="stat-denom">sur <span id="stat-total" class="mono-num">0</span> titres disponibles</span>
+            </div>
+
+            <div class="meter-track" aria-hidden="true">
+              <div id="stat-bar-fill" class="meter-fill"></div>
+            </div>
+
+            <div id="dl-progress-wrap" class="dl-box hidden">
+              <div class="meter-track">
+                <div id="dl-progress-fill" class="meter-fill"></div>
+              </div>
+              <div class="dl-meta">
+                <span id="dl-status" class="mono-meta">Téléchargement</span>
+                <button id="btn-dl-cancel" class="btn btn-quiet btn-xs" type="button">Annuler</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Télécharger un pack</h2>
+            </div>
+
+            <div class="pack-actions">
+              <button data-pack="50" class="btn btn-primary btn-dl-pack btn-split" type="button">
+                <span class="btn-lead">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                  <span>Télécharger 50 titres</span>
+                </span>
+                <span class="mono-meta btn-hint-dark">~50 Mo</span>
+              </button>
+
+              <div class="btn-row">
+                <button data-pack="100" class="btn btn-secondary btn-sm btn-dl-pack" type="button">100 titres · ~100 Mo</button>
+                <button data-pack="all" class="btn btn-secondary btn-sm btn-dl-pack" type="button">Tout télécharger</button>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="btn-row">
+              <button id="btn-sync-cat" class="btn btn-quiet btn-sm" type="button">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                <span>Actualiser la liste</span>
+              </button>
+              <button id="btn-clear-cache" class="btn btn-quiet btn-sm btn-destructive" type="button">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                <span class="btn-label">Vider le cache</span>
+              </button>
             </div>
           </div>
         </div>
+      </section>
 
-        <div id="reveal-card" class="reveal-card hidden">
-          <div id="reveal-artist" class="reveal-artist"></div>
-          <div id="reveal-title" class="reveal-title"></div>
-          <div id="reveal-meta" class="reveal-meta"></div>
-          <div id="award-box" class="award-grid hidden"></div>
+      <!-- TAB 3 : PARTIE & SCORES -->
+      <section id="view-settings" class="view" aria-label="Paramètres et scores">
+        <div class="page-head">
+          <h1 class="page-title">Partie</h1>
+          <p class="page-lead">Filtres de répertoire, confort de lecture en voiture et classement des joueurs</p>
         </div>
 
-        <div id="guess-card" class="card guess-wrap hidden">
-          <form id="guess-form" class="guess-form" autocomplete="off">
-            <input id="guess-input" class="input" type="search" placeholder="Deviner : tapez un artiste ou un titre…" autocomplete="off" spellcheck="false">
-            <button type="submit" class="btn btn-sm btn-guess-submit">Valider</button>
-          </form>
-          <div id="guess-suggestions" class="suggestions"></div>
-          <div id="guess-history" class="guess-history"></div>
-        </div>
+        <div class="settings-grid">
+          <div class="settings-col">
+            <div class="card">
+              <div class="card-head">
+                <h2>Filtres du répertoire</h2>
+              </div>
 
-        <div class="controls">
-          <button id="btn-play" class="btn btn-play">▶ ÉCOUTER</button>
-          <button id="btn-add-step" class="btn btn-next-step">➕ INSTRUMENT SUIVANT</button>
-          <div class="btn-row">
-            <button id="btn-reveal" class="btn btn-reveal">🎉 Révéler</button>
-            <button id="btn-next-track" class="btn btn-next-song">⏭ Suivant</button>
+              <div class="field-group">
+                <span class="field-label">Décennies</span>
+                <div id="decade-chips" class="chips"></div>
+              </div>
+
+              <div class="field-group">
+                <span class="field-label">Nombre minimum de pistes</span>
+                <div id="min-steps-chips" class="chips">
+                  <button class="chip" type="button" data-min="0">Tous</button>
+                  <button class="chip" type="button" data-min="3">3 pistes et plus</button>
+                  <button class="chip" type="button" data-min="4">4 pistes et plus</button>
+                  <button class="chip" type="button" data-min="5">5 pistes et plus</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Options de route</h2>
+              </div>
+
+              <div class="toggle-list">
+                <label class="toggle-row">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Enchaîner sans couper le rythme</span>
+                    <span class="toggle-sub">Conserve le temps de la boucle en ajoutant un instrument</span>
+                  </span>
+                  <input id="opt-seamless" class="switch" type="checkbox">
+                </label>
+
+                <label class="toggle-row">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Titres hors-ligne uniquement</span>
+                    <span class="toggle-sub">Limite le tirage aux morceaux enregistrés sur l'appareil</span>
+                  </span>
+                  <input id="opt-offline-only" class="switch" type="checkbox">
+                </label>
+
+                <label class="toggle-row">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Champ de proposition</span>
+                    <span class="toggle-sub">Affiche la barre de recherche et l'historique d'essais</span>
+                  </span>
+                  <input id="opt-guess-bar" class="switch" type="checkbox">
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-col">
+            <div class="card">
+              <div class="card-head">
+                <h2>Classement</h2>
+                <button id="btn-reset-scores" class="btn-inline-danger" type="button">Réinitialiser</button>
+              </div>
+
+              <div id="players-list" class="players-list"></div>
+
+              <form id="player-form" class="player-form">
+                <input id="player-name" class="input" type="text" placeholder="Joueur ou équipe" maxlength="24" aria-label="Nom du joueur ou de l'équipe">
+                <button class="btn btn-secondary btn-sm" type="submit">Ajouter</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Historique anti-répétition</h2>
+                <span id="history-stat" class="mono-meta">0 / 0</span>
+              </div>
+              <p class="card-note">Les morceaux déjà tirés sont mis de côté jusqu'à épuisement de votre sélection</p>
+              <button id="btn-reset-history" class="btn btn-quiet btn-sm full-width" type="button">Réinitialiser les titres joués</button>
+
+              <div class="divider"></div>
+
+              <div class="card-head">
+                <h2>Catalogue complet</h2>
+              </div>
+              <p class="card-note">Ouvre l'onglet Catalogue pour choisir manuellement un titre. Affiche l'ensemble des artistes et morceaux.</p>
+              <button id="btn-toggle-admin" class="btn btn-secondary btn-sm full-width" type="button">Ouvrir le catalogue</button>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- TAB 2 : HORS-LIGNE -->
-    <section id="view-offline" class="view" aria-label="Téléchargement hors-ligne">
-      <div class="card">
-        <h2>Pack Trajet Hors-Ligne</h2>
-        <p class="muted">Téléchargez des morceaux en Wi-Fi sur le NAS avant de prendre la route. Zéro 4G nécessaire en voiture.</p>
-        <div class="stat-grid">
-          <div class="stat-box">
-            <div id="stat-total" class="stat-val">0</div>
-            <div class="stat-lbl">Titres sur le NAS</div>
+      <!-- TAB 4 : CATALOGUE / MODE ADMIN (masqué par défaut) -->
+      <section id="view-admin" class="view" aria-label="Catalogue complet">
+        <div class="page-head page-head-row">
+          <div>
+            <h1 class="page-title">Catalogue</h1>
+            <p id="admin-count" class="mono-meta">0 titre</p>
           </div>
-          <div class="stat-box">
-            <div id="stat-cached" class="stat-val">0</div>
-            <div class="stat-lbl">Prêts hors-ligne</div>
-          </div>
+          <button id="btn-lock-admin" class="btn btn-quiet btn-sm" type="button">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Masquer</span>
+          </button>
         </div>
 
-        <div id="dl-progress-wrap" class="progress-wrap hidden" style="margin-bottom:14px;">
-          <div class="progress-bar"><div id="dl-progress-fill" class="progress-fill"></div></div>
-          <div class="progress-meta">
-            <span id="dl-status">Téléchargement…</span>
-            <button id="btn-dl-cancel" class="chip">Annuler</button>
+        <div class="card admin-toolbar">
+          <div class="input-wrap">
+            <svg class="ico input-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="admin-search" class="input has-ico" type="search" placeholder="Artiste, titre, année ou ID" autocomplete="off" aria-label="Filtrer le catalogue">
           </div>
-        </div>
-
-        <div class="controls">
-          <button data-pack="50" class="btn btn-next-step btn-dl-pack">📥 Télécharger 50 titres (~50 Mo)</button>
-          <button data-pack="100" class="btn btn-sm btn-dl-pack">📥 Télécharger 100 titres (~100 Mo)</button>
-          <button data-pack="all" class="btn btn-sm btn-dl-pack">📥 Tout télécharger</button>
-          <div class="btn-row">
-            <button id="btn-sync-cat" class="btn btn-sm">🔄 Actualiser liste</button>
-            <button id="btn-clear-cache" class="btn btn-sm btn-danger">🗑 Vider le cache</button>
+          <div class="segmented" role="group" aria-label="Filtre du catalogue">
+            <button class="seg-btn active" type="button" data-admin-filter="all">Tous</button>
+            <button class="seg-btn" type="button" data-admin-filter="offline">Hors-ligne</button>
+            <button class="seg-btn" type="button" data-admin-filter="unplayed">Non joués</button>
           </div>
         </div>
-      </div>
-    </section>
 
-    <!-- TAB 3 : PARTIE & SCORES -->
-    <section id="view-settings" class="view" aria-label="Paramètres et scores">
-      <div class="card">
-        <h2>Filtres de partie</h2>
-        <p class="muted" style="margin-top:0;">Décennies</p>
-        <div id="decade-chips" class="chips" style="margin-bottom:12px;"></div>
-        <p class="muted">Nombre minimum d'instruments</p>
-        <div id="min-steps-chips" class="chips">
-          <button class="chip" data-min="0">Tous</button>
-          <button class="chip" data-min="3">≥ 3 pistes</button>
-          <button class="chip" data-min="4">≥ 4 pistes</button>
-          <button class="chip" data-min="5">≥ 5 pistes</button>
-        </div>
-      </div>
+        <div id="admin-list" class="admin-list"></div>
+      </section>
+    </main>
+  </div>
 
-      <div class="card">
-        <h2>Options voiture</h2>
-        <label class="toggle-row">
-          <span>Enchaîner sans couper le rythme (+1 instrument)</span>
-          <input id="opt-seamless" type="checkbox">
-        </label>
-        <label class="toggle-row">
-          <span>Jouer uniquement les titres hors-ligne</span>
-          <input id="opt-offline-only" type="checkbox">
-        </label>
-        <label class="toggle-row">
-          <span>Barre de recherche « Deviner »</span>
-          <input id="opt-guess-bar" type="checkbox">
-        </label>
-      </div>
-
-      <div class="card">
-        <h2>Mode Admin (sélection manuelle)</h2>
-        <p class="muted" style="margin-top:0;">Choisissez directement n'importe quelle musique du catalogue à lancer. <strong>Attention : affiche tous les titres.</strong></p>
-        <button id="btn-toggle-admin" class="btn btn-sm btn-reveal" style="width:100%;">🔓 Ouvrir le Mode Admin</button>
-      </div>
-
-      <div class="card">
-        <h2>Scores (optionnel)</h2>
-        <div id="players-list"></div>
-        <form id="player-form" class="player-form">
-          <input id="player-name" class="input" type="text" placeholder="Ajouter joueur / équipe…" maxlength="24">
-          <button class="btn btn-sm" type="submit">Ajouter</button>
-        </form>
-        <div style="margin-top:10px;">
-          <button id="btn-reset-scores" class="btn btn-sm btn-danger" style="width:100%;">Réinitialiser les scores</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Historique anti-répétition</h2>
-        <p id="history-stat" class="muted">0 titre joué.</p>
-        <button id="btn-reset-history" class="btn btn-sm" style="width:100%;">Réinitialiser les titres déjà joués</button>
-      </div>
-    </section>
-    <!-- TAB 4 : MODE ADMIN (masqué par défaut pour éviter les spoils) -->
-    <section id="view-admin" class="view" aria-label="Mode Admin">
-      <div class="card">
-        <div class="round-header" style="margin-bottom:10px;">
-          <h2 style="margin:0;">👑 Mode Admin — Catalogue</h2>
-          <button id="btn-lock-admin" class="chip">🔒 Fermer</button>
-        </div>
-        <input id="admin-search" class="input" type="search" placeholder="Rechercher artiste, titre, année ou ID…" autocomplete="off">
-        <div class="chips" style="margin-top:10px;">
-          <button class="chip active" data-admin-filter="all">Tous</button>
-          <button class="chip" data-admin-filter="offline">⚡ Hors-ligne</button>
-          <button class="chip" data-admin-filter="unplayed">Non joués</button>
-        </div>
-        <p id="admin-count" class="muted" style="margin:10px 0 0;">0 titre</p>
-      </div>
-      <div id="admin-list" class="admin-list"></div>
-    </section>
-  </main>
-
-  <nav id="bottom-nav" class="bottom-nav" aria-label="Navigation">
-    <button class="nav-btn active" data-tab="play"><span class="ico">🎵</span><span>Jouer</span></button>
-    <button class="nav-btn" data-tab="offline"><span class="ico">📥</span><span>Hors-ligne</span></button>
-    <button class="nav-btn" data-tab="settings"><span class="ico">⚙️</span><span>Partie</span></button>
-    <button id="nav-admin" class="nav-btn hidden" data-tab="admin"><span class="ico">👑</span><span>Admin</span></button>
-  </nav>
-
-  <script src="app.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>

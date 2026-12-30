@@ -1,12 +1,12 @@
-const SHELL_CACHE = "bandle-shell-v12";
+const SHELL_CACHE = "bandle-shell-v15";
 const AUDIO_CACHE = "bandle-audio-v10";
 const SHELL_ASSETS = [
-  "./",
-  "./index.html",
-  "./style.css",
-  "./app.js",
-  "./manifest.json",
-  "./icon.svg",
+  "/play",
+  "/index.html",
+  "/style.css",
+  "/app.js",
+  "/manifest.json",
+  "/icon.svg",
 ];
 
 self.addEventListener("install", (event) => {
@@ -56,7 +56,31 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+
+  // Cache Google Fonts stylesheets & font files for full offline typography
+  if (url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com") {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        try {
+          const fresh = await fetch(request);
+          if (fresh.ok) cache.put(request, fresh.clone());
+          return fresh;
+        } catch {
+          return new Response("", { status: 503 });
+        }
+      })
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
+
+  // Never intercept live SSE / API or the public /view screen
+  if (url.pathname.startsWith("/api/") || url.pathname === "/view" || url.pathname.startsWith("/view.")) {
+    return;
+  }
 
   // Audio tracks: cache-first with versioned query string (?v=rev) + proper HTTP 206 Range support.
   if (url.pathname.includes("/data/tracks/") && url.pathname.endsWith(".m4a")) {
@@ -102,7 +126,7 @@ self.addEventListener("fetch", (event) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         if (request.mode === "navigate") {
-          const fallback = await cache.match("./index.html");
+          const fallback = (await cache.match("/play")) || (await cache.match("/index.html"));
           if (fallback) return fallback;
         }
         return new Response("Offline", { status: 503 });

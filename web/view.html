@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12110f">
+  <title>Jundle — Écran passagers</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/view.css">
+</head>
+<body class="view-body">
+  <div class="v-shell">
+    <header class="v-topbar">
+      <div class="v-topbar-left">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="14" fill="#23211e" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.25"/>
+            <circle cx="16" cy="16" r="10.5" fill="none" stroke="currentColor" stroke-opacity="0.16" stroke-width="1"/>
+            <circle cx="16" cy="16" r="5.5" fill="#e86440"/>
+            <circle cx="16" cy="16" r="1.75" fill="#161513"/>
+          </svg>
+          <span class="brand-name">Jundle</span>
+        </div>
+        <span class="status-sep" aria-hidden="true">·</span>
+        <span id="v-round" class="mono-meta v-round">En attente</span>
+      </div>
+
+      <div class="v-topbar-right">
+        <span id="v-year" class="v-year mono-num hidden">—</span>
+        <span id="v-conn" class="status-item mono-meta" aria-live="polite">
+          <span class="dot warn" aria-hidden="true"></span>
+          <span class="status-text">Connexion</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- État veille avant le lancement d'une manche -->
+    <main id="v-standby" class="v-standby">
+      <div class="v-standby-inner">
+        <div class="v-standby-disc" aria-hidden="true">
+          <svg class="vinyl-svg" viewBox="0 0 240 240">
+            <circle cx="116" cy="122" r="102" fill="#12110f" stroke="#efe9de" stroke-opacity="0.08" stroke-width="1"/>
+            <circle cx="116" cy="122" r="98" fill="#171614" stroke="#efe9de" stroke-opacity="0.16" stroke-width="1.2"/>
+            <circle cx="116" cy="122" r="88" fill="none" stroke="#efe9de" stroke-opacity="0.08" stroke-width="1"/>
+            <circle cx="116" cy="122" r="76" fill="none" stroke="#efe9de" stroke-opacity="0.06" stroke-width="1"/>
+            <circle cx="116" cy="122" r="64" fill="none" stroke="#efe9de" stroke-opacity="0.08" stroke-width="1"/>
+            <circle cx="116" cy="122" r="52" fill="none" stroke="#efe9de" stroke-opacity="0.06" stroke-width="1"/>
+            <circle cx="116" cy="122" r="41" fill="#ebe3d4"/>
+            <clipPath id="standby-label-clip"><circle cx="116" cy="122" r="41"/></clipPath>
+            <g clip-path="url(#standby-label-clip)">
+              <rect x="75" y="81" width="82" height="26" fill="#d95936"/>
+              <text x="116" y="99" text-anchor="middle" fill="#efe9de" font-family="'JetBrains Mono', monospace" font-size="7.2" font-weight="500" letter-spacing="1.6">JUNDLE</text>
+            </g>
+            <text x="116" y="143" text-anchor="middle" fill="#161513" font-family="'JetBrains Mono', monospace" font-size="9" font-weight="500">45 TOURS</text>
+            <circle cx="116" cy="122" r="5.5" fill="#161513"/>
+            <circle cx="116" cy="122" r="2.2" fill="#8a847a"/>
+            <g class="tonearm">
+              <circle cx="218" cy="34" r="10.5" fill="#262421" stroke="#efe9de" stroke-opacity="0.16" stroke-width="1"/>
+              <circle cx="218" cy="34" r="3.5" fill="#8a847a"/>
+              <line x1="218" y1="34" x2="215" y2="132" stroke="#aaa398" stroke-width="2.2" stroke-linecap="round"/>
+              <line x1="215" y1="132" x2="206" y2="152" stroke="#efe9de" stroke-width="2.8" stroke-linecap="round"/>
+              <circle cx="206" cy="152" r="2.3" fill="#e86440"/>
+            </g>
+          </svg>
+        </div>
+        <div class="mono-meta">Écran passagers</div>
+        <h1 class="v-standby-title">En attente d'une manche</h1>
+        <p class="v-standby-sub">Lancez un morceau depuis l'appareil principal pour démarrer la partie</p>
+        <div id="v-standby-scores" class="v-standby-scores hidden"></div>
+      </div>
+    </main>
+
+    <!-- Diffusion en direct d'une manche -->
+    <main id="v-stage" class="v-stage hidden" aria-live="polite">
+      <!-- Scène gauche : Platine 45 tours + Titre / Révélation + Progression -->
+      <section class="card v-hero-card">
+        <div class="v-hero-center">
+          <div id="v-turntable" class="v-turntable" aria-hidden="true">
+            <svg class="vinyl-svg" viewBox="0 0 240 240">
+              <circle cx="116" cy="122" r="102" fill="#12110f" stroke="#efe9de" stroke-opacity="0.08" stroke-width="1"/>
+              <g id="v-vinyl-disc" class="vinyl-disc">
+                <circle cx="116" cy="122" r="98" fill="#171614" stroke="#efe9de" stroke-opacity="0.16" stroke-width="1.2"/>
+                <circle cx="116" cy="122" r="95" fill="none" stroke="#efe9de" stroke-opacity="0.06" stroke-width="1"/>
+                <clipPath id="v-ring-clip"><circle cx="116" cy="122" r="96"/></clipPath>
+                <g clip-path="url(#v-ring-clip)">
+                  <polygon points="116,122 52,24 102,16" fill="#efe9de" fill-opacity="0.045"/>
+                  <polygon points="116,122 180,220 130,228" fill="#efe9de" fill-opacity="0.035"/>
+                </g>
+                <circle cx="116" cy="122" r="91" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                <circle cx="116" cy="122" r="85" fill="none" stroke="#efe9de" stroke-opacity="0.045" stroke-width="0.75"/>
+                <circle cx="116" cy="122" r="79" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                <circle cx="116" cy="122" r="73" fill="none" stroke="#efe9de" stroke-opacity="0.045" stroke-width="0.75"/>
+                <circle cx="116" cy="122" r="67" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                <circle cx="116" cy="122" r="61" fill="none" stroke="#efe9de" stroke-opacity="0.045" stroke-width="0.75"/>
+                <circle cx="116" cy="122" r="55" fill="none" stroke="#efe9de" stroke-opacity="0.05" stroke-width="0.75"/>
+                <g id="v-vinyl-grooves"></g>
+                <circle cx="116" cy="122" r="41" fill="#ebe3d4"/>
+                <clipPath id="v-label-clip"><circle cx="116" cy="122" r="41"/></clipPath>
+                <g clip-path="url(#v-label-clip)">
+                  <rect x="75" y="81" width="82" height="26" fill="#d95936"/>
+                  <line x1="75" y1="107" x2="157" y2="107" stroke="#161513" stroke-opacity="0.16" stroke-width="0.75"/>
+                  <text x="116" y="99" text-anchor="middle" fill="#efe9de" font-family="'JetBrains Mono', monospace" font-size="7.2" font-weight="500" letter-spacing="1.6">JUNDLE</text>
+                </g>
+                <circle cx="116" cy="122" r="38" fill="none" stroke="#161513" stroke-opacity="0.14" stroke-width="0.75"/>
+                <text id="v-label-num" x="116" y="141" text-anchor="middle" fill="#161513" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="500">N° 01</text>
+                <text id="v-label-sub" x="116" y="153" text-anchor="middle" fill="#4a4239" font-family="'JetBrains Mono', monospace" font-size="8" font-weight="400">1 / 5</text>
+                <circle cx="116" cy="122" r="5.5" fill="#161513"/>
+                <circle cx="116" cy="122" r="2.2" fill="#8a847a"/>
+              </g>
+              <g class="tonearm">
+                <circle cx="218" cy="34" r="10.5" fill="#262421" stroke="#efe9de" stroke-opacity="0.16" stroke-width="1"/>
+                <circle cx="218" cy="34" r="3.5" fill="#8a847a"/>
+                <line x1="218" y1="34" x2="215" y2="132" stroke="#aaa398" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="215" y1="132" x2="206" y2="152" stroke="#efe9de" stroke-width="2.8" stroke-linecap="round"/>
+                <circle cx="206" cy="152" r="2.3" fill="#e86440"/>
+              </g>
+            </svg>
+          </div>
+
+          <div id="v-mystery" class="v-readout">
+            <div id="v-eyebrow" class="mono-meta v-eyebrow">Piste 1 sur 5</div>
+            <h1 id="v-headline" class="v-headline">Batterie</h1>
+          </div>
+
+          <div id="v-reveal" class="v-readout v-reveal hidden">
+            <div id="v-artist" class="v-artist"></div>
+            <h1 id="v-title" class="v-headline"></h1>
+            <div id="v-reveal-meta" class="mono-meta v-reveal-meta"></div>
+          </div>
+        </div>
+
+        <div class="v-scrubber">
+          <div class="v-progress-track" aria-hidden="true">
+            <div id="v-progress-fill" class="v-progress-fill"></div>
+          </div>
+          <div class="v-progress-meta">
+            <span id="v-time-now" class="mono-num v-time">0:00</span>
+            <span id="v-play-state" class="status-item mono-meta">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="status-text">En pause</span>
+            </span>
+            <span id="v-time-total" class="mono-num v-time">0:16</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panneau droit : Pistes, Propositions, Classement -->
+      <aside class="v-side">
+        <section class="card v-card">
+          <div class="card-head">
+            <h2>Pistes du morceau</h2>
+            <span id="v-steps-count" class="mono-meta">1 / 5</span>
+          </div>
+          <div id="v-steps-list" class="v-steps-list"></div>
+        </section>
+
+        <section id="v-guesses-card" class="card v-card hidden">
+          <div class="card-head">
+            <h2>Propositions</h2>
+            <span id="v-guesses-count" class="mono-meta"></span>
+          </div>
+          <div id="v-guesses-list" class="v-guesses-list"></div>
+        </section>
+
+        <section id="v-scores-card" class="card v-card hidden">
+          <div class="card-head">
+            <h2>Classement</h2>
+          </div>
+          <div id="v-scores-list" class="v-scores-list"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/view.js"></script>
+</body>
+</html>

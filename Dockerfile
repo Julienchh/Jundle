@@ -1,6 +1,11 @@
-FROM nginx:1.27-alpine
+FROM python:3.12-alpine
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY web/ /usr/share/nginx/html/
+WORKDIR /app
+COPY server.py /app/server.py
+COPY web/ /app/web/
 
-EXPOSE 80
+RUN adduser -D -u 1000 bandle
+USER bandle
+
+EXPOSE 8088 8089
+CMD ["python", "-u", "/app/server.py"]

@@ -3,17 +3,29 @@
 
   const AUDIO_CACHE = "bandle-audio-v10";
   const STORAGE_KEY = "bandle-fr-state-v1";
-  const DATA_BASE = "./data/";
+  const DATA_BASE = "/data/";
+  const LIVE_API = "/api/state";
 
-  const INST_ICONS = {
-    drums: "🥁",
-    bass: "🎸",
-    other: "🎶",
-    guitar: "🎸",
-    piano: "🎹",
-    keys_guitar: "🎹",
-    vocals: "🎤",
+  // Unified Lucide line icon set (18px, 1.5 stroke, currentColor)
+  const ICON_PATHS = {
+    drums: '<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="11" rx="9" ry="4"/><path d="M3 11v6c0 2.2 4 4 9 4s9-1.8 9-4v-6"/><path d="M7 14.5v5"/><path d="M12 15v6"/><path d="M17 14.5v5"/>',
+    bass: '<path d="M11 3v12.5a3.5 3.5 0 1 1-2-3.16V6l9-2v9.5a3.5 3.5 0 1 1-2-3.16V6.6"/>',
+    guitar: '<path d="m19 5-6.5 6.5"/><path d="M17 3l4 4"/><path d="M9.5 11.5a4.5 4.5 0 1 0 3 7.5 3.5 3.5 0 0 0 1-5.5 3 3 0 0 0-4-2Z"/><circle cx="8.5" cy="15.5" r="1"/>',
+    piano: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v8"/><path d="M11 5v8"/><path d="M15 5v8"/><path d="M19 5v14"/><path d="M9 13v6"/><path d="M15 13v6"/>',
+    keys_guitar: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v8"/><path d="M11 5v8"/><path d="M15 5v8"/><path d="M9 13v6"/><path d="M15 13v6"/>',
+    other: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    vocals: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
   };
+
+  function iconSvg(name) {
+    const inner = ICON_PATHS[name] || ICON_PATHS.other;
+    return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+  }
 
   const defaultPrefs = {
     seamless: true,
@@ -31,10 +43,10 @@
     prefs: loadPrefs(),
     round: 0,
     track: null,
-    unlockedStep: 0,   // highest unlocked index (0-based)
-    playingStep: 0,    // currently active audio index (or "reveal")
+    unlockedStep: 0,
+    playingStep: 0,
     revealed: false,
-    guesses: [],       // [{ status: 'right'|'artist'|'wrong', label, badge, trackId? }]
+    guesses: [],
     awardedThisRound: false,
     isPlaying: false,
     adminOpen: false,
@@ -42,8 +54,10 @@
     dlAbort: null,
   };
 
-  // Gapless Web Audio API engine (0ms loop splice + sample-exact crossfade between steps)
+  // Gapless Web Audio API engine (0ms loop splice + sample-exact crossfade + real level meter)
   let audioCtx = null;
+  let analyser = null;
+  let freqData = null;
   let activeSource = null;
   let activeGain = null;
   let activeUrl = "";
@@ -52,7 +66,7 @@
   let pausedOffset = 0;
   let playToken = 0;
   let rafId = 0;
-  const bufferCache = new Map(); // url -> Promise<AudioBuffer>
+  const bufferCache = new Map();
 
   // Tiny silent looping WAV anchor so Android/iOS Bluetooth & steering-wheel MediaSession stay active
   const keepAliveAudio = (() => {
@@ -64,7 +78,7 @@
     w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
     v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
     w(36, "data"); v.setUint32(40, numSamples, true);
-    new Uint8Array(buf, 44).fill(128); // 8-bit unsigned PCM silence
+    new Uint8Array(buf, 44).fill(128);
     const a = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
     a.loop = true;
     a.volume = 0.01;
@@ -75,6 +89,11 @@
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Ctx();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.78;
+      analyser.connect(audioCtx.destination);
+      freqData = new Uint8Array(analyser.frequencyBinCount);
     }
     if (audioCtx.state === "suspended") {
       audioCtx.resume().catch(() => {});
@@ -105,17 +124,50 @@
     return ((raw % activeLoopDur) + activeLoopDur) % activeLoopDur;
   }
 
+  function setBarScale(barEl, frac) {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(frac) ? frac : 0));
+    barEl.style.transform = `scaleX(${clamped})`;
+  }
+
+  function resetVuMeter() {
+    el.vuMeter.classList.remove("live");
+    for (let i = 0; i < vuBars.length; i++) {
+      vuBars[i].style.transform = "scaleY(0.14)";
+    }
+  }
+
+  function updateVuMeter() {
+    if (!analyser || !freqData || !state.isPlaying) {
+      resetVuMeter();
+      return;
+    }
+    analyser.getByteFrequencyData(freqData);
+    el.vuMeter.classList.add("live");
+    const count = vuBars.length;
+    for (let i = 0; i < count; i++) {
+      // Sample low-to-upper-mid musical bins (indices 1..24)
+      const bin = Math.min(freqData.length - 1, 1 + i * 2);
+      const level = freqData[bin] / 255;
+      const scale = Math.max(0.14, Math.min(1, 0.14 + level * 0.86));
+      vuBars[i].style.transform = `scaleY(${scale.toFixed(3)})`;
+    }
+  }
+
   function tickProgress() {
     if (!state.isPlaying) {
       rafId = 0;
+      resetVuMeter();
       return;
     }
     const pos = currentPlaybackOffset();
     const dur = activeLoopDur || (state.track ? state.track.duration : 16);
-    const pct = dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
-    el.progressFill.style.width = `${pct}%`;
+    const frac = dur > 0 ? Math.min(1, pos / dur) : 0;
+    setBarScale(el.progressFill, frac);
+    el.progressBar.setAttribute("aria-valuemax", String(Math.round(dur)));
+    el.progressBar.setAttribute("aria-valuenow", String(Math.floor(pos)));
     el.timeNow.textContent = fmtTime(pos);
     el.timeTotal.textContent = fmtTime(dur);
+    updateVuMeter();
     rafId = requestAnimationFrame(tickProgress);
   }
 
@@ -151,14 +203,12 @@
     if (token !== playToken) return;
 
     // Padded cyclic AAC loop points: loop strictly inside [loop_start .. loop_start + duration]
-    // MP4 edit list already aligns sample 0 -> use exact loop_start so Beat 1's transient is never clipped!
     const targetDur = state.track && state.track.duration ? state.track.duration : buf.duration;
     const loopMargin = state.track && state.track.loop_start ? state.track.loop_start : 0;
     const loopStart = loopMargin > 0 ? Math.min(Math.max(0, buf.duration - targetDur), loopMargin) : 0;
     const loopDur = Math.min(buf.duration - loopStart, targetDur > 1 ? targetDur : buf.duration);
     const loopEnd = loopStart + loopDur;
 
-    // Re-sample live position right before swap if seamlessly switching while playing
     const liveOffset = offsetSec === "live" ? currentPlaybackOffset() : offsetSec;
     const safeOffset = loopDur > 0 ? ((liveOffset % loopDur) + loopDur) % loopDur : 0;
 
@@ -172,7 +222,7 @@
     gain.gain.setValueAtTime(fadeSec > 0 ? 0.0001 : 1.0, now);
     if (fadeSec > 0) gain.gain.linearRampToValueAtTime(1.0, now + fadeSec);
     src.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(analyser || ctx.destination);
     src.start(now, loopStart + safeOffset);
 
     const prevSrc = activeSource;
@@ -188,6 +238,7 @@
     keepAliveAudio.play().catch(() => {});
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
     renderPlayButton();
+    scheduleBroadcast();
     if (!rafId) rafId = requestAnimationFrame(tickProgress);
   }
 
@@ -210,34 +261,50 @@
   const el = {
     badgeNet: $("badge-net"),
     badgeCache: $("badge-cache"),
+    sepViewers: $("sep-viewers"),
+    badgeViewers: $("badge-viewers"),
     emptyCatalog: $("empty-catalog"),
     emptyMsg: $("empty-msg"),
     gameArea: $("game-area"),
     roundLabel: $("round-label"),
     trackYearPill: $("track-year-pill"),
+    trackMetaSep: $("track-meta-sep"),
     trackSourcePill: $("track-source-pill"),
+    turntable: $("turntable"),
+    vinylGrooves: $("vinyl-grooves"),
+    vinylLabelNum: $("vinyl-label-num"),
+    vinylLabelSub: $("vinyl-label-sub"),
+    mysteryReadout: $("mystery-readout"),
+    stepEyebrow: $("step-eyebrow"),
+    stepCaption: $("step-caption"),
+    stepHint: $("step-hint"),
+    stepsCounter: $("steps-counter"),
     stepsGrid: $("steps-grid"),
     progressBar: $("progress-bar"),
     progressFill: $("progress-fill"),
+    vuMeter: $("vu-meter"),
     timeNow: $("time-now"),
     timeTotal: $("time-total"),
-    stepCaption: $("step-caption"),
     revealCard: $("reveal-card"),
     revealArtist: $("reveal-artist"),
     revealTitle: $("reveal-title"),
     revealMeta: $("reveal-meta"),
     awardBox: $("award-box"),
     guessCard: $("guess-card"),
+    guessCount: $("guess-count"),
     guessForm: $("guess-form"),
     guessInput: $("guess-input"),
     guessSuggestions: $("guess-suggestions"),
     guessHistory: $("guess-history"),
     btnPlay: $("btn-play"),
     btnAddStep: $("btn-add-step"),
+    btnAddStepCount: $("btn-add-step-count"),
     btnReveal: $("btn-reveal"),
     btnNextTrack: $("btn-next-track"),
     statTotal: $("stat-total"),
     statCached: $("stat-cached"),
+    statPct: $("stat-pct"),
+    statBarFill: $("stat-bar-fill"),
     dlWrap: $("dl-progress-wrap"),
     dlFill: $("dl-progress-fill"),
     dlStatus: $("dl-status"),
@@ -258,6 +325,8 @@
     adminCount: $("admin-count"),
     adminList: $("admin-list"),
   };
+
+  const vuBars = Array.from(el.vuMeter.querySelectorAll("span"));
 
   function norm(str) {
     return (str || "")
@@ -308,6 +377,10 @@
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
 
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
   function trackUrls(track) {
     const q = track.rev ? `?v=${encodeURIComponent(track.rev)}` : "";
     const abs = (rel) => new URL(DATA_BASE + rel + q, window.location.href).href;
@@ -320,6 +393,31 @@
     return new URL(DATA_BASE + rel + q, window.location.href).href;
   }
 
+  // Two-tap inline confirmation guard for destructive actions (prevents accidental car taps)
+  function wireGuardedAction(btn, confirmText, action) {
+    let timer = 0;
+    const labelTarget = () => btn.querySelector(".btn-label") || btn;
+    const origText = labelTarget().textContent;
+
+    function reset() {
+      clearTimeout(timer);
+      timer = 0;
+      btn.classList.remove("confirming");
+      labelTarget().textContent = origText;
+    }
+
+    btn.addEventListener("click", () => {
+      if (btn.classList.contains("confirming")) {
+        reset();
+        action();
+        return;
+      }
+      btn.classList.add("confirming");
+      labelTarget().textContent = confirmText;
+      timer = setTimeout(reset, 3200);
+    });
+  }
+
   function switchTab(tab) {
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
@@ -328,26 +426,37 @@
 
   function updateNetworkBadge() {
     const online = navigator.onLine;
-    el.badgeNet.textContent = online ? "En ligne" : "Hors-ligne";
-    el.badgeNet.className = `pill ${online ? "ok" : "warn"}`;
+    const dot = el.badgeNet.querySelector(".dot");
+    const txt = el.badgeNet.querySelector(".status-text");
+    if (dot) dot.className = `dot ${online ? "ok" : "warn"}`;
+    if (txt) txt.textContent = online ? "En ligne" : "Hors-ligne";
   }
 
   async function refreshCachedIds() {
     state.cachedTrackIds.clear();
-    if (!("caches" in window)) return;
-    try {
-      const cache = await caches.open(AUDIO_CACHE);
-      const keys = await cache.keys();
-      const cachedSet = new Set(keys.map((r) => r.url));
-      for (const track of state.catalog) {
-        if (trackUrls(track).every((u) => cachedSet.has(u))) {
-          state.cachedTrackIds.add(track.id);
+    if ("caches" in window) {
+      try {
+        const cache = await caches.open(AUDIO_CACHE);
+        const keys = await cache.keys();
+        const cachedSet = new Set(keys.map((r) => r.url));
+        for (const track of state.catalog) {
+          if (trackUrls(track).every((u) => cachedSet.has(u))) {
+            state.cachedTrackIds.add(track.id);
+          }
         }
-      }
-    } catch {}
-    el.badgeCache.textContent = `${state.cachedTrackIds.size} hors-ligne`;
-    el.statTotal.textContent = String(state.catalog.length);
-    el.statCached.textContent = String(state.cachedTrackIds.size);
+      } catch {}
+    }
+
+    const total = state.catalog.length;
+    const cached = state.cachedTrackIds.size;
+    const pct = total > 0 ? Math.round((cached / total) * 100) : 0;
+
+    el.badgeCache.textContent = `${cached} hors-ligne`;
+    el.statTotal.textContent = String(total);
+    el.statCached.textContent = String(cached);
+    el.statPct.textContent = `${pct} %`;
+    setBarScale(el.statBarFill, total > 0 ? cached / total : 0);
+
     if (state.track) updateTrackSourcePill();
     if (state.adminOpen) renderAdminList();
   }
@@ -368,8 +477,8 @@
       el.emptyCatalog.classList.remove("hidden");
       el.gameArea.classList.add("hidden");
       el.emptyMsg.textContent = navigator.onLine
-        ? "Catalogue vide. Lancez pipeline.py puis copiez web/data dans votre dossier data/ du NAS."
-        : "Vous êtes hors-ligne et aucun pack n'a encore été téléchargé.";
+        ? "Aucun titre n'a encore été généré dans le catalogue. Lancez le pipeline audio puis copiez les extraits."
+        : "Aucun pack hors-ligne n'est encore enregistré sur cet appareil.";
     } else {
       el.emptyCatalog.classList.add("hidden");
       el.gameArea.classList.remove("hidden");
@@ -423,6 +532,7 @@
     updateMediaSession();
     renderHistoryStat();
     if (state.adminOpen) renderAdminList();
+    scheduleBroadcast();
   }
 
   function pickNextTrack() {
@@ -432,8 +542,8 @@
       el.emptyCatalog.classList.remove("hidden");
       el.gameArea.classList.add("hidden");
       el.emptyMsg.textContent = !navigator.onLine
-        ? "Aucun titre hors-ligne ne correspond à vos filtres."
-        : "Aucun titre ne correspond aux filtres sélectionnés.";
+        ? "Aucun titre hors-ligne ne correspond aux filtres sélectionnés."
+        : "Aucun titre du catalogue ne correspond aux filtres sélectionnés.";
       return;
     }
 
@@ -481,7 +591,9 @@
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    resetVuMeter();
     renderPlayButton();
+    scheduleBroadcast();
   }
 
   function stopAudio() {
@@ -497,9 +609,27 @@
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
-    el.progressFill.style.width = "0%";
+    setBarScale(el.progressFill, 0);
+    el.progressBar.setAttribute("aria-valuenow", "0");
     el.timeNow.textContent = "0:00";
+    resetVuMeter();
     renderPlayButton();
+  }
+
+  function seekTo(sec) {
+    if (!state.track) return;
+    const dur = activeLoopDur || state.track.duration || 16;
+    const clamped = Math.max(0, Math.min(dur, sec));
+    const frac = dur > 0 ? clamped / dur : 0;
+    pausedOffset = clamped;
+    setBarScale(el.progressFill, frac);
+    el.progressBar.setAttribute("aria-valuenow", String(Math.floor(clamped)));
+    el.timeNow.textContent = fmtTime(clamped);
+    if (state.isPlaying) {
+      playUrlAt(stepUrl(state.track, state.playingStep), clamped, 0.015);
+    } else {
+      scheduleBroadcast();
+    }
   }
 
   function togglePlay() {
@@ -525,11 +655,11 @@
     preloadNext();
     renderRound();
     updateMediaSession();
+    scheduleBroadcast();
   }
 
   function advanceStepOnWrongGuess() {
     if (!state.track || state.revealed) return;
-    // Automatically reveal the next instrument if one remains; on the last step, stay open for another try or manual reveal.
     if (state.unlockedStep + 1 < state.track.steps.length) {
       state.unlockedStep += 1;
       state.playingStep = state.unlockedStep;
@@ -538,6 +668,7 @@
       updateMediaSession();
     }
     renderRound();
+    scheduleBroadcast();
   }
 
   function selectStep(index) {
@@ -545,6 +676,7 @@
     state.playingStep = index;
     switchAudioTo(stepUrl(state.track, index), true);
     renderRound();
+    scheduleBroadcast();
   }
 
   function revealAnswer() {
@@ -555,22 +687,23 @@
     switchAudioTo(stepUrl(state.track, "reveal"), true);
     renderRound();
     updateMediaSession();
+    scheduleBroadcast();
   }
 
   function updateMediaSession() {
     if (!("mediaSession" in navigator) || !state.track) return;
-    // Anti-spoiler: never expose real song title on Bluetooth / car dashboard before reveal!
+    // Anti-spoiler: never expose real song title on Bluetooth / car dashboard before reveal
     if (state.revealed) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: state.track.title,
         artist: state.track.artist,
-        album: state.track.year ? `Bandle FR (${state.track.year})` : "Bandle FR",
+        album: state.track.year ? `Jundle (${state.track.year})` : "Jundle",
       });
     } else {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: `Bandle FR — Manche #${state.round}`,
-        artist: "Devinez le morceau !",
-        album: `Étape ${state.unlockedStep + 1} / ${state.track.steps.length}`,
+        title: `Jundle — Manche ${pad2(state.round)}`,
+        artist: "Morceau mystère",
+        album: `Piste ${state.unlockedStep + 1} sur ${state.track.steps.length}`,
       });
     }
     navigator.mediaSession.setActionHandler("play", () => { if (!state.isPlaying) togglePlay(); });
@@ -583,21 +716,58 @@
 
   function updateTrackSourcePill() {
     const cached = state.track && state.cachedTrackIds.has(state.track.id);
-    el.trackSourcePill.textContent = cached ? "⚡ Hors-ligne" : "🌐 NAS";
-    el.trackSourcePill.className = `pill ${cached ? "ok" : "accent"}`;
+    const dot = el.trackSourcePill.querySelector(".dot");
+    const txt = el.trackSourcePill.querySelector(".status-text");
+    if (dot) dot.className = `dot ${cached ? "ok" : ""}`;
+    if (txt) txt.textContent = cached ? "Hors-ligne" : "NAS";
   }
 
   function renderPlayButton() {
-    el.btnPlay.textContent = state.isPlaying ? "⏸ PAUSE" : "▶ ÉCOUTER";
+    el.btnPlay.innerHTML = `${iconSvg(state.isPlaying ? "pause" : "play")}<span class="btn-label">${state.isPlaying ? "Pause" : "Écouter"}</span>`;
     el.btnPlay.classList.toggle("playing", state.isPlaying);
+    el.turntable.classList.toggle("is-playing", state.isPlaying);
+  }
+
+  function renderVinyl(track) {
+    const count = track.steps.length;
+    const minR = 52;
+    const maxR = 88;
+    const span = count > 1 ? (maxR - minR) / (count - 1) : 0;
+
+    let svg = "";
+    for (let i = 0; i < count; i++) {
+      // Outer ring = step 1, inner rings = progressively added instruments (like a real record)
+      const r = count > 1 ? maxR - i * span : 70;
+      const unlocked = i <= state.unlockedStep || state.revealed;
+      const active = state.playingStep === i || (state.revealed && state.playingStep === "reveal");
+      const stroke = active ? "#e86440" : "#efe9de";
+      const opacity = active ? (state.revealed ? 0.55 : 0.92) : unlocked ? 0.28 : 0.08;
+      const width = active ? 2.2 : unlocked ? 1.5 : 1.1;
+      svg += `<circle cx="116" cy="122" r="${r.toFixed(1)}" fill="none" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="${width}"/>`;
+    }
+    el.vinylGrooves.innerHTML = svg;
+    el.vinylLabelNum.textContent = `N° ${pad2(state.round)}`;
+    el.vinylLabelSub.textContent = track.year
+      ? String(track.year)
+      : `${state.unlockedStep + 1} / ${count}`;
   }
 
   function renderGuessHistory() {
     el.guessHistory.innerHTML = "";
+    const count = state.guesses.length;
+    el.guessCount.textContent = count > 0 ? `${count} ${count > 1 ? "essais" : "essai"}` : "";
+
     state.guesses.forEach((g) => {
+      const dotClass = g.status === "right" ? "ok" : g.status === "artist" ? "warn" : "negative";
       const row = document.createElement("div");
       row.className = `guess-row ${g.status}`;
-      row.innerHTML = `<span>${escapeHtml(g.label)}</span><span class="guess-badge">${escapeHtml(g.badge)}</span>`;
+      row.innerHTML = `
+        <span class="guess-main">
+          <span class="dot ${dotClass}" aria-hidden="true"></span>
+          <span class="guess-text">${escapeHtml(g.label)}</span>
+        </span>
+        <span class="guess-badge">${escapeHtml(g.badge)}</span>
+      `;
       el.guessHistory.appendChild(row);
     });
   }
@@ -605,61 +775,94 @@
   function renderRound() {
     if (!state.track) return;
     const t = state.track;
-    el.roundLabel.textContent = `Manche #${state.round}`;
+    const totalSteps = t.steps.length;
+
+    el.roundLabel.textContent = `Manche ${pad2(state.round)}`;
     el.timeTotal.textContent = fmtTime(t.duration);
+    el.progressBar.setAttribute("aria-valuemax", String(Math.round(t.duration || 16)));
+
     if (t.year) {
-      el.trackYearPill.textContent = `📅 ${t.year}`;
+      el.trackYearPill.textContent = String(t.year);
       el.trackYearPill.classList.remove("hidden");
+      el.trackMetaSep.classList.remove("hidden");
     } else {
       el.trackYearPill.classList.add("hidden");
+      el.trackMetaSep.classList.add("hidden");
     }
     updateTrackSourcePill();
+    renderVinyl(t);
 
-    // Steps grid
+    // Mixer rows
+    el.stepsCounter.textContent = `${state.revealed ? totalSteps : state.unlockedStep + 1} / ${totalSteps}`;
     el.stepsGrid.innerHTML = "";
     t.steps.forEach((step, idx) => {
       const unlocked = idx <= state.unlockedStep || state.revealed;
       const current = state.playingStep === idx;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `step-chip ${unlocked ? "unlocked" : "locked"} ${current ? "current" : ""}`;
+      btn.className = `track-row ${unlocked ? "unlocked" : "locked"} ${current ? "current" : ""}`;
       btn.disabled = !unlocked;
-      btn.innerHTML = unlocked
-        ? `<span class="ico">${INST_ICONS[step.instrument] || "🎵"}</span><span>${escapeHtml(step.label)}</span>`
-        : `<span class="ico">🔒</span><span>Étape ${idx + 1}</span>`;
+      const iconHtml = unlocked ? iconSvg(step.instrument) : iconSvg("lock");
+      const labelText = unlocked ? step.label : `Piste ${idx + 1}`;
+      const stateHtml = current
+        ? `<span class="track-state"><span class="dot accent" aria-hidden="true"></span><span>En écoute</span></span>`
+        : unlocked
+        ? `<span class="track-state"><span class="dot" aria-hidden="true"></span></span>`
+        : `<span class="track-state"></span>`;
+
+      btn.innerHTML = `
+        <span class="track-idx">${pad2(idx + 1)}</span>
+        ${iconHtml}
+        <span class="track-label">${escapeHtml(labelText)}</span>
+        ${stateHtml}
+      `;
       if (unlocked) btn.addEventListener("click", () => selectStep(idx));
       el.stepsGrid.appendChild(btn);
     });
 
-    if (state.playingStep === "reveal") {
-      el.stepCaption.textContent = "Extrait original complet";
-    } else {
-      const cur = t.steps[state.playingStep];
-      el.stepCaption.textContent = `Étape ${state.playingStep + 1}/${t.steps.length} — ${cur.label}`;
-    }
-
-    const hasMore = !state.revealed && state.unlockedStep + 1 < t.steps.length;
-    el.btnAddStep.disabled = state.revealed;
-    el.btnAddStep.textContent = hasMore
-      ? `➕ INSTRUMENT SUIVANT (${state.unlockedStep + 2}/${t.steps.length})`
-      : state.revealed
-      ? "✅ TOUS LES INSTRUMENTS RÉVÉLÉS"
-      : "🎉 DERNIER PALIER — RÉVÉLER";
-    el.btnReveal.disabled = state.revealed;
-
+    // Deck readout (Mystery vs Revealed)
     if (state.revealed) {
+      el.mysteryReadout.classList.add("hidden");
+      el.revealCard.classList.remove("hidden");
       el.revealArtist.textContent = t.artist;
       el.revealTitle.textContent = t.title;
-      el.revealMeta.textContent = [t.year, t.bpm ? `${t.bpm} BPM` : null, `${t.steps.length} instruments`]
+      el.revealMeta.textContent = [
+        t.year ? String(t.year) : null,
+        t.bpm ? `${t.bpm} BPM` : null,
+        `${totalSteps} ${totalSteps > 1 ? "pistes" : "piste"}`,
+      ]
         .filter(Boolean)
-        .join(" • ");
-      el.revealCard.classList.remove("hidden");
+        .join(" · ");
       renderAwardButtons();
     } else {
       el.revealCard.classList.add("hidden");
+      el.mysteryReadout.classList.remove("hidden");
+      const cur = t.steps[state.playingStep] || t.steps[0];
+      el.stepEyebrow.textContent = `Piste ${state.playingStep + 1} sur ${totalSteps}`;
+      el.stepCaption.textContent = cur.label;
+      el.stepHint.textContent = state.unlockedStep === 0
+        ? "Écoutez la boucle puis ajoutez les instruments"
+        : `${state.unlockedStep + 1} instruments cumulés dans l'extrait`;
     }
 
-    // Search/guess bar: visible when enabled (and stays visible post-reveal if guesses were made so history stays readable)
+    // Next instrument CTA
+    const hasMore = !state.revealed && state.unlockedStep + 1 < totalSteps;
+    const addLabel = el.btnAddStep.querySelector(".btn-label");
+    el.btnAddStep.disabled = state.revealed;
+    if (hasMore) {
+      addLabel.textContent = "Ajouter un instrument";
+      el.btnAddStepCount.textContent = `${state.unlockedStep + 2} / ${totalSteps}`;
+      el.btnAddStepCount.classList.remove("hidden");
+    } else if (state.revealed) {
+      addLabel.textContent = "Toutes les pistes sont ouvertes";
+      el.btnAddStepCount.classList.add("hidden");
+    } else {
+      addLabel.textContent = "Dernière piste — révéler le titre";
+      el.btnAddStepCount.classList.add("hidden");
+    }
+    el.btnReveal.disabled = state.revealed;
+
+    // Guess panel visibility
     const showGuessCard = state.prefs.showGuessBar && (!state.revealed || state.guesses.length > 0);
     el.guessCard.classList.toggle("hidden", !showGuessCard);
     el.guessForm.classList.toggle("hidden", state.revealed);
@@ -681,7 +884,7 @@
     }
     el.awardBox.classList.remove("hidden");
     if (state.awardedThisRound) {
-      el.awardBox.innerHTML = `<span class="pill ok">Points attribués !</span>`;
+      el.awardBox.innerHTML = `<span class="award-done">${iconSvg("check")}<span>Points attribués</span></span>`;
       return;
     }
     const pts = potentialPoints();
@@ -690,19 +893,20 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = "award-btn";
-      b.textContent = `+${pts} pt ${p.name}`;
+      b.innerHTML = `<span class="award-pts">+${pts}</span><span>${escapeHtml(p.name)}</span>`;
       b.addEventListener("click", () => {
         state.prefs.players[idx].score += pts;
         state.awardedThisRound = true;
         savePrefs();
         renderPlayers();
         renderAwardButtons();
+        scheduleBroadcast();
       });
       el.awardBox.appendChild(b);
     });
   }
 
-  // Smart search & Bandle-style feedback (Exact match / Right artist wrong title / Wrong)
+  // Smart search & Bandle-style feedback
   function getMatchingSuggestions(rawQuery) {
     const q = norm(rawQuery);
     if (q.length < 2) return [];
@@ -724,7 +928,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "suggestion-item";
-      btn.innerHTML = `<span><strong>${escapeHtml(m.title)}</strong></span><span class="suggestion-artist">${escapeHtml(m.artist)}</span>`;
+      btn.innerHTML = `<span class="suggestion-title">${escapeHtml(m.title)}</span><span class="suggestion-artist">${escapeHtml(m.artist)}</span>`;
       btn.addEventListener("click", () => submitTrackGuess(m));
       el.guessSuggestions.appendChild(btn);
     });
@@ -739,7 +943,7 @@
     const label = `${chosen.artist} — ${chosen.title}`;
 
     if (chosen.id === target.id) {
-      state.guesses.unshift({ status: "right", label: `✅ ${label}`, badge: "Gagné !", trackId: chosen.id });
+      state.guesses.unshift({ status: "right", label, badge: "Trouvé", trackId: chosen.id });
       revealAnswer();
       return;
     }
@@ -747,19 +951,19 @@
     if (artistsMatch(chosen.artist, target.artist)) {
       state.guesses.unshift({
         status: "artist",
-        label: `🟨 ${label}`,
-        badge: "Bon artiste, mauvais titre !",
+        label,
+        badge: "Bon artiste, autre titre",
         trackId: chosen.id,
       });
       advanceStepOnWrongGuess();
       return;
     }
 
-    let badge = "Raté";
+    let badge = "Autre morceau";
     if (chosen.year && target.year && chosen.year !== target.year) {
-      badge = target.year > chosen.year ? `Plus récent (> ${chosen.year})` : `Plus ancien (< ${chosen.year})`;
+      badge = target.year > chosen.year ? `Après ${chosen.year}` : `Avant ${chosen.year}`;
     }
-    state.guesses.unshift({ status: "wrong", label: `❌ ${label}`, badge, trackId: chosen.id });
+    state.guesses.unshift({ status: "wrong", label, badge, trackId: chosen.id });
     advanceStepOnWrongGuess();
   }
 
@@ -770,56 +974,52 @@
 
     const target = state.track;
 
-    // 1. Exact title match in free text -> Win!
     if (freeTextMatchesTitle(text, target.title)) {
       el.guessInput.value = "";
       el.guessSuggestions.innerHTML = "";
       state.guesses.unshift({
         status: "right",
-        label: `✅ ${target.artist} — ${target.title}`,
-        badge: "Gagné !",
+        label: `${target.artist} — ${target.title}`,
+        badge: "Trouvé",
         trackId: target.id,
       });
       revealAnswer();
       return;
     }
 
-    // 2. If exactly one catalog track matches the search, submit it cleanly
     const matches = getMatchingSuggestions(text);
     if (matches.length === 1 && !freeTextMatchesArtist(text, target.artist)) {
       submitTrackGuess(matches[0]);
       return;
     }
 
-    // 3. User typed the right artist directly (e.g. "Goldman" or "Cabrel") -> Yellow feedback!
     if (freeTextMatchesArtist(text, target.artist)) {
       el.guessInput.value = "";
       el.guessSuggestions.innerHTML = "";
       state.guesses.unshift({
         status: "artist",
-        label: `🟨 ${text}`,
-        badge: "Bon artiste ! Quel titre ?",
+        label: text,
+        badge: "Bon artiste",
       });
       advanceStepOnWrongGuess();
       return;
     }
 
-    // 4. Otherwise record as wrong guess and unlock next instrument
     el.guessInput.value = "";
     el.guessSuggestions.innerHTML = "";
     state.guesses.unshift({
       status: "wrong",
-      label: `❌ ${text}`,
-      badge: "Pas le bon artiste ni titre",
+      label: text,
+      badge: "Autre morceau",
     });
     advanceStepOnWrongGuess();
   }
 
-  // Admin mode (manual track picker, locked by default to prevent spoilers)
+  // Admin / Catalogue mode (hidden by default to prevent spoilers)
   function setAdminOpen(open) {
     state.adminOpen = open;
     el.navAdmin.classList.toggle("hidden", !open);
-    el.btnToggleAdmin.textContent = open ? "🔒 Fermer le Mode Admin" : "🔓 Ouvrir le Mode Admin";
+    el.btnToggleAdmin.textContent = open ? "Masquer le catalogue" : "Ouvrir le catalogue";
     if (open) {
       switchTab("admin");
     } else {
@@ -845,33 +1045,40 @@
       })
       .sort((a, b) => `${a.artist} ${a.title}`.localeCompare(`${b.artist} ${b.title}`, "fr"));
 
-    el.adminCount.textContent = `${list.length} / ${state.catalog.length} titre(s)`;
+    el.adminCount.textContent = `${list.length} sur ${state.catalog.length} ${state.catalog.length > 1 ? "titres" : "titre"}`;
     el.adminList.innerHTML = "";
 
     list.forEach((t) => {
       const isCurrent = state.track && state.track.id === t.id;
       const isCached = state.cachedTrackIds.has(t.id);
-      const icons = t.steps.map((s) => INST_ICONS[s.instrument] || "🎵").join("");
+      const dotClass = isCurrent ? "accent" : isCached ? "ok" : "";
+      const metaParts = [
+        t.year ? String(t.year) : null,
+        `${t.steps.length} pistes`,
+        isCached ? "Hors-ligne" : "NAS",
+        `@${Math.round(t.start_sec)}s · ${t.duration}s`,
+        `#${t.id}`,
+      ].filter(Boolean);
 
       const card = document.createElement("div");
       card.className = `admin-item ${isCurrent ? "active-track" : ""}`;
       card.innerHTML = `
-        <div class="admin-info">
-          <div class="admin-title">${escapeHtml(t.title)}</div>
-          <div class="admin-artist">${escapeHtml(t.artist)}</div>
-          <div class="admin-meta">
-            <span>${icons} (${t.steps.length})</span>
-            <span>${isCached ? "⚡ Hors-ligne" : "🌐 NAS"}</span>
-            <span>@${Math.round(t.start_sec)}s • ${t.duration}s</span>
-            <span>#${escapeHtml(t.id)}</span>
-            ${t.quality_warning ? `<span style="color:#fde68a;">⚠️ Source sourde</span>` : ""}
+        <div class="admin-left">
+          <span class="dot ${dotClass}" aria-hidden="true"></span>
+          <div class="admin-info">
+            <div class="admin-title">${escapeHtml(t.title)}</div>
+            <div class="admin-artist">${escapeHtml(t.artist)}</div>
+            <div class="admin-meta mono-meta">
+              <span>${escapeHtml(metaParts.join(" · "))}</span>
+              ${t.quality_warning ? `<span class="admin-warn">Source sourde</span>` : ""}
+            </div>
           </div>
         </div>
       `;
       const playBtn = document.createElement("button");
       playBtn.type = "button";
-      playBtn.className = "btn admin-play-btn";
-      playBtn.textContent = "▶ Jouer";
+      playBtn.className = "btn btn-secondary admin-play-btn";
+      playBtn.innerHTML = `${iconSvg("play")}<span>Écouter</span>`;
       playBtn.addEventListener("click", () => {
         startTrack(t, true);
         switchTab("play");
@@ -882,13 +1089,19 @@
   }
 
   // Offline pack downloader
+  function showDownloadNotice(msg, ratio = 0) {
+    el.dlWrap.classList.remove("hidden");
+    setBarScale(el.dlFill, ratio);
+    el.dlStatus.textContent = msg;
+  }
+
   async function downloadPack(mode) {
     if (!("caches" in window)) {
-      alert("Le mode hors-ligne nécessite HTTPS (Tailscale Serve / localhost).");
+      showDownloadNotice("Le stockage hors-ligne nécessite une connexion HTTPS ou localhost", 0);
       return;
     }
     if (!navigator.onLine) {
-      alert("Connectez-vous au NAS en Wi-Fi pour télécharger des morceaux.");
+      showDownloadNotice("Connectez-vous au réseau local en Wi-Fi pour télécharger un pack", 0);
       return;
     }
     if (navigator.storage && navigator.storage.persist) {
@@ -901,16 +1114,14 @@
 
     const targets = mode === "all" ? uncached : uncached.slice(0, Number(mode));
     if (targets.length === 0) {
-      el.dlWrap.classList.remove("hidden");
-      el.dlFill.style.width = "100%";
-      el.dlStatus.textContent = "Tout le catalogue est déjà en cache !";
+      showDownloadNotice("Tout le catalogue est déjà disponible hors-ligne", 1);
       return;
     }
 
     const controller = new AbortController();
     state.dlAbort = controller;
-    el.dlWrap.classList.remove("hidden");
-    el.dlFill.style.width = "0%";
+    el.btnDlCancel.classList.remove("hidden");
+    showDownloadNotice(`Préparation de ${targets.length} titres`, 0);
 
     const cache = await caches.open(AUDIO_CACHE);
     try {
@@ -922,7 +1133,7 @@
     let done = 0;
     for (const track of targets) {
       if (controller.signal.aborted) break;
-      el.dlStatus.textContent = `Téléchargement ${done + 1} / ${targets.length}…`;
+      el.dlStatus.textContent = `Téléchargement ${done + 1} sur ${targets.length}`;
       const urls = trackUrls(track);
       try {
         await Promise.all(
@@ -933,17 +1144,18 @@
           })
         );
         done += 1;
-        el.dlFill.style.width = `${Math.round((done / targets.length) * 100)}%`;
+        setBarScale(el.dlFill, done / targets.length);
       } catch {
         if (controller.signal.aborted) break;
       }
     }
 
     state.dlAbort = null;
+    el.btnDlCancel.classList.add("hidden");
     await refreshCachedIds();
     el.dlStatus.textContent = controller.signal.aborted
-      ? `Annulé (${done} titre(s) ajoutés).`
-      : `Terminé ! ${done} nouveau(x) titre(s) prêt(s) hors-ligne.`;
+      ? `Interrompu (${done} ${done > 1 ? "titres ajoutés" : "titre ajouté"})`
+      : `${done} ${done > 1 ? "nouveaux titres prêts" : "nouveau titre prêt"} hors-ligne`;
   }
 
   async function clearAudioCache() {
@@ -959,6 +1171,7 @@
     const decades = Array.from(set).sort();
     el.decadeChips.innerHTML = "";
     const allBtn = document.createElement("button");
+    allBtn.type = "button";
     allBtn.className = `chip ${state.prefs.decades.length === 0 ? "active" : ""}`;
     allBtn.textContent = "Toutes";
     allBtn.addEventListener("click", () => {
@@ -970,6 +1183,7 @@
 
     decades.forEach((dec) => {
       const btn = document.createElement("button");
+      btn.type = "button";
       const active = state.prefs.decades.includes(dec);
       btn.className = `chip ${active ? "active" : ""}`;
       btn.textContent = dec === "autre" ? "Sans année" : dec;
@@ -986,22 +1200,29 @@
   function renderPlayers() {
     el.playersList.innerHTML = "";
     if (state.prefs.players.length === 0) {
-      el.playersList.innerHTML = `<p class="muted" style="margin:0 0 6px;">Mode libre (aucun joueur configuré).</p>`;
+      el.playersList.innerHTML = `<p class="card-note" style="margin:0;">Mode libre sans classement</p>`;
       return;
     }
     const sorted = [...state.prefs.players].sort((a, b) => b.score - a.score);
-    sorted.forEach((p) => {
+    sorted.forEach((p, idx) => {
       const row = document.createElement("div");
       row.className = "player-row";
-      row.innerHTML = `<strong>${escapeHtml(p.name)}</strong><span>${p.score} pt(s)</span>`;
+      row.innerHTML = `
+        <span class="player-rank">${pad2(idx + 1)}</span>
+        <span class="player-name">${escapeHtml(p.name)}</span>
+        <span class="player-score">${p.score} ${p.score > 1 ? "pts" : "pt"}</span>
+      `;
       const del = document.createElement("button");
       del.type = "button";
-      del.className = "chip";
-      del.textContent = "✕";
+      del.className = "icon-btn";
+      del.setAttribute("aria-label", `Retirer ${p.name}`);
+      del.innerHTML = iconSvg("x");
       del.addEventListener("click", () => {
         state.prefs.players = state.prefs.players.filter((x) => x !== p);
         savePrefs();
         renderPlayers();
+        if (state.revealed) renderAwardButtons();
+        scheduleBroadcast();
       });
       row.appendChild(del);
       el.playersList.appendChild(row);
@@ -1009,7 +1230,7 @@
   }
 
   function renderHistoryStat() {
-    el.historyStat.textContent = `${state.prefs.playedIds.length} / ${state.catalog.length} titre(s) déjà joué(s).`;
+    el.historyStat.textContent = `${state.prefs.playedIds.length} / ${state.catalog.length}`;
   }
 
   function renderSettings() {
@@ -1044,13 +1265,17 @@
     const rect = el.progressBar.getBoundingClientRect();
     const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const dur = activeLoopDur || state.track.duration || 16;
-    const seekSec = frac * dur;
-    pausedOffset = seekSec;
-    el.progressFill.style.width = `${frac * 100}%`;
-    el.timeNow.textContent = fmtTime(seekSec);
-    if (state.isPlaying) {
-      playUrlAt(stepUrl(state.track, state.playingStep), seekSec, 0.015);
-    }
+    seekTo(frac * dur);
+  });
+
+  el.progressBar.addEventListener("keydown", (e) => {
+    if (!state.track) return;
+    const dur = activeLoopDur || state.track.duration || 16;
+    const pos = currentPlaybackOffset();
+    if (e.key === "ArrowRight") { e.preventDefault(); seekTo(pos + 2); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); seekTo(pos - 2); }
+    else if (e.key === "Home") { e.preventDefault(); seekTo(0); }
+    else if (e.key === "End") { e.preventDefault(); seekTo(dur - 0.5); }
   });
 
   el.guessInput.addEventListener("input", onGuessInput);
@@ -1076,7 +1301,19 @@
   el.btnDlCancel.addEventListener("click", () => {
     if (state.dlAbort) state.dlAbort.abort();
   });
-  $("btn-clear-cache").addEventListener("click", clearAudioCache);
+
+  wireGuardedAction($("btn-clear-cache"), "Confirmer la suppression", clearAudioCache);
+  wireGuardedAction($("btn-reset-scores"), "Confirmer", () => {
+    state.prefs.players.forEach((p) => (p.score = 0));
+    savePrefs();
+    renderPlayers();
+    scheduleBroadcast();
+  });
+  wireGuardedAction($("btn-reset-history"), "Confirmer la réinitialisation", () => {
+    state.prefs.playedIds = [];
+    savePrefs();
+    renderHistoryStat();
+  });
 
   el.minStepsChips.querySelectorAll(".chip").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1108,25 +1345,113 @@
     el.playerName.value = "";
     savePrefs();
     renderPlayers();
+    if (state.revealed) renderAwardButtons();
+    scheduleBroadcast();
   });
 
-  $("btn-reset-scores").addEventListener("click", () => {
-    state.prefs.players.forEach((p) => (p.score = 0));
-    savePrefs();
-    renderPlayers();
-  });
+  // Live broadcast to /view (strictly anti-spoiler before reveal)
+  let broadcastTimer = 0;
 
-  $("btn-reset-history").addEventListener("click", () => {
-    state.prefs.playedIds = [];
-    savePrefs();
-    renderHistoryStat();
-  });
+  function buildLivePayload() {
+    const players = [...state.prefs.players]
+      .sort((a, b) => b.score - a.score)
+      .map((p) => ({ name: p.name, score: p.score }));
+    if (!state.track) {
+      return { active: false, players };
+    }
+    const t = state.track;
+    const totalSteps = t.steps.length;
+    const steps = t.steps.map((s, idx) => {
+      const unlocked = idx <= state.unlockedStep || state.revealed;
+      return {
+        unlocked,
+        current: state.playingStep === idx,
+        instrument: unlocked ? s.instrument : null,
+        label: unlocked ? s.label : `Piste ${idx + 1}`,
+      };
+    });
+    const payload = {
+      active: true,
+      round: state.round,
+      year: t.year || null,
+      duration: Number((activeLoopDur || t.duration || 16).toFixed(2)),
+      playbackPos: Number(currentPlaybackOffset().toFixed(2)),
+      isPlaying: state.isPlaying,
+      unlockedStep: state.unlockedStep,
+      playingStep: state.playingStep,
+      totalSteps,
+      steps,
+      revealed: state.revealed,
+      guesses: state.guesses.slice(0, 6).map((g) => ({
+        status: g.status,
+        label: g.label,
+        badge: g.badge,
+      })),
+      players,
+      awarded: state.awardedThisRound,
+    };
+    if (state.revealed) {
+      payload.reveal = {
+        artist: t.artist,
+        title: t.title,
+        year: t.year || null,
+        bpm: t.bpm || null,
+      };
+    }
+    return payload;
+  }
 
-  window.addEventListener("online", updateNetworkBadge);
+  function renderViewerCount(count) {
+    if (!el.badgeViewers || !el.sepViewers) return;
+    if (count > 0) {
+      el.badgeViewers.textContent = `${count} ${count > 1 ? "écrans" : "écran"}`;
+      el.badgeViewers.classList.remove("hidden");
+      el.sepViewers.classList.remove("hidden");
+    } else {
+      el.badgeViewers.classList.add("hidden");
+      el.sepViewers.classList.add("hidden");
+    }
+  }
+
+  async function pushLiveState() {
+    if (!navigator.onLine) return;
+    try {
+      const res = await fetch(LIVE_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildLivePayload()),
+        keepalive: true,
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && typeof data.viewers === "number") {
+        renderViewerCount(data.viewers);
+      }
+    } catch {
+      // Silently ignored when running offline or on a static-only server
+    }
+  }
+
+  function scheduleBroadcast() {
+    if (broadcastTimer) return;
+    broadcastTimer = setTimeout(() => {
+      broadcastTimer = 0;
+      pushLiveState();
+    }, 35);
+  }
+
+  setInterval(() => {
+    if (state.track && navigator.onLine && !document.hidden) pushLiveState();
+  }, 15000);
+
+  window.addEventListener("online", () => {
+    updateNetworkBadge();
+    scheduleBroadcast();
+  });
   window.addEventListener("offline", updateNetworkBadge);
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 
   updateNetworkBadge();

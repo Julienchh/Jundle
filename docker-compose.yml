@@ -1,10 +1,19 @@
 services:
-  bandle-fr:
-    build: .
-    container_name: bandle-fr
+  jundle:
+    image: ghcr.io/julienchh/jundle:latest
+    container_name: jundle
     restart: unless-stopped
     ports:
-      - "8088:80"
+      # Privé (Tailscale Serve uniquement) : /play, audio et contrôle du jeu
+      - "8088:8088"
+      # Public (Cloudflare Tunnel uniquement) : /view lecture seule (aucun accès /play ni audio)
+      - "8089:8089"
     volumes:
-      # Copiez le contenu de web/data/ généré sur votre PC dans ./data/ sur le NAS
-      - ./data:/usr/share/nginx/html/data:ro
+      # Contenu de web/data/ généré sur le PC GPU, monté en lecture seule
+      - ./data:/app/web/data:ro
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

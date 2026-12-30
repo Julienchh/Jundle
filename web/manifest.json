@@ -1,13 +1,13 @@
 {
-  "name": "Bandle FR — Blind Test Voiture",
-  "short_name": "Bandle FR",
-  "description": "Devinez les monuments de la chanson française instrument par instrument, même hors-ligne en voiture.",
-  "start_url": "./",
-  "scope": "./",
+  "name": "Jundle — Blind test chanson française",
+  "short_name": "Jundle",
+  "description": "Blind test chanson française instrument par instrument, jouable hors-ligne en voiture.",
+  "start_url": "/play",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b0f17",
-  "theme_color": "#0b0f17",
+  "background_color": "#161513",
+  "theme_color": "#161513",
   "icons": [
     {
       "src": "icon.svg",

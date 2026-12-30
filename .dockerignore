@@ -1,0 +1,16 @@
+.git
+.venv
+.models
+inputs
+input
+web/data
+__pycache__
+*.pyc
+download_inputs.py
+input.json
+input.txt
+crash-test*.txt
+pipeline.py
+test_*.py
+pyproject.toml
+uv.lock
