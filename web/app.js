@@ -277,11 +277,14 @@
     const loopDur = Math.min(buf.duration - loopStart, targetDur > 1 ? targetDur : buf.duration);
     const loopEnd = loopStart + loopDur;
 
-    const liveOffset = offsetSec === "live" ? currentPlaybackOffset() : offsetSec;
+    // Schedule incoming & outgoing crossfade on the exact same future audio render quantum (t0 = now + 5 ms)
+    const QUANTUM_LEAD = 0.005;
+    const liveOffset = offsetSec === "live"
+      ? (currentPlaybackOffset() + (state.isPlaying ? QUANTUM_LEAD : 0))
+      : offsetSec;
     const safeOffset = loopDur > 0 ? ((liveOffset % loopDur) + loopDur) % loopDur : 0;
 
-    // Schedule incoming & outgoing crossfade on the exact same future audio render quantum
-    const t0 = ctx.currentTime + 0.005;
+    const t0 = ctx.currentTime + QUANTUM_LEAD;
     const src = ctx.createBufferSource();
     const gain = ctx.createGain();
     src.buffer = buf;
@@ -616,9 +619,12 @@
     const onErr = () => cleanup();
 
     const triggerFullPlay = () => {
-      if (!stillValid()) return;
+      if (!stillValid() || !fullWantPlay || !state.isPlaying) return;
       const activateFull = () => {
-        if (!stillValid()) return;
+        if (!stillValid() || !fullWantPlay || !state.isPlaying) {
+          try { fullAudio.pause(); } catch {}
+          return;
+        }
         fullMode = true;
         playToken += 1; // cancel any still-decoding reveal.m4a Web Audio handoff
         if (Number.isFinite(fullAudio.duration) && fullAudio.duration > 0) {
@@ -1071,6 +1077,11 @@
 
   function pauseAudio() {
     fullWantPlay = false;
+    if (fullCueTimer) {
+      clearTimeout(fullCueTimer);
+      fullCueTimer = 0;
+    }
+    if (!fullMode) fullToken += 1;
     if (!state.isPlaying) return;
     pausedOffset = currentPlaybackOffset();
     playToken += 1;
@@ -1127,6 +1138,11 @@
       try { fullAudio.currentTime = clamped; } catch {}
       scheduleBroadcast();
       return;
+    }
+    if (fullCueTimer) {
+      clearTimeout(fullCueTimer);
+      fullCueTimer = 0;
+      fullToken += 1;
     }
     if (state.isPlaying) {
       playUrlAt(stepUrl(state.track, state.playingStep), clamped, 0.015);

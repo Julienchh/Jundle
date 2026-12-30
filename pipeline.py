@@ -37,7 +37,7 @@ import soundfile as sf
 from scipy.ndimage import gaussian_filter1d, minimum_filter1d
 from scipy.signal import butter, oaconvolve, resample_poly, sosfilt, sosfiltfilt, welch
 
-PIPELINE_VERSION = 14
+PIPELINE_VERSION = 15
 MAX_STEPS = 5
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".wma"}
 DEFAULT_VOCAL_MODELS = (
@@ -634,7 +634,7 @@ def detect_candidate_segments(
 
         # Structural boundary gate: strongly prefer loops that BOTH open and close on real section boundaries
         end_nov = np.array([float(sec_peak_tol[min(n - 1, i + clip_units)]) for i in range(m)], dtype=np.float32)
-        start_gate = 0.45 + 0.55 * sec_peak_tol[:m]
+        start_gate = 0.62 + 0.38 * sec_peak_tol[:m]
         end_bonus = 0.88 + 0.12 * end_nov
 
         # Smooth trapezoidal Chorus 1/2 position prior (no hard boundary cliffs at 12%/16%/62%)
@@ -1006,15 +1006,18 @@ def _measure_loop_seam_err_sec(
     else:
         t_beat = 60.0 / float(comb_bpm)
 
-    # Cross-correlate 1-bar onset trains strictly on either side of the seam (never touching the seam itself!)
+    # Cross-correlate 2-bar (when available) onset trains strictly on either side of the seam
+    # Using 2 bars prevents a single-bar drum fill in bar 8 from biasing the rhythmic phase match!
     dbl_mono = np.concatenate([core_mono, core_mono])
     rms_1ms, pos_flux, hop = _onset_env_1ms(dbl_mono, sr)
     env = 0.35 * _normalize_01(rms_1ms) + 0.65 * _normalize_01(pos_flux)
     fps_1 = sr / float(hop)  # ~1000 fps
 
-    m_beats = meter_hint if meter_hint in (3, 4) else 4
+    base_bar = meter_hint if meter_hint in (3, 4) else 4
+    m_beats = 2 * base_bar if dur >= (2 * base_bar * t_beat + 0.6) else base_bar
     span_sec = m_beats * t_beat
-    max_lag_sec = min(0.14, 0.24 * t_beat)
+    # Tight lag bound (<= 55 ms and <= 13% of a beat) makes locking onto 16th-note drum fills impossible
+    max_lag_sec = min(0.055, 0.13 * t_beat)
     margin_sec = max_lag_sec + 0.05  # guarantees Copy 2 window starts strictly > 50 ms past the seam
     pre_guard = 0.05                 # guarantees Copy 1 window ends strictly > 50 ms before the seam
     win_sec = span_sec - margin_sec - pre_guard
@@ -1036,17 +1039,21 @@ def _measure_loop_seam_err_sec(
         return 0.0
 
     corrs = np.empty(2 * max_lag + 1, dtype=np.float32)
+    scores = np.empty(2 * max_lag + 1, dtype=np.float32)
+    denom_lag = float(max(1, max_lag))
     for idx_d, d in enumerate(range(-max_lag, max_lag + 1)):
         w2 = env[s2_0 + d : s2_0 + d + w_len]
         w2_z = w2 - float(np.mean(w2))
-        corrs[idx_d] = float(np.dot(w1_z, w2_z)) / (w1_n * (float(np.linalg.norm(w2_z)) + 1e-8))
+        c = float(np.dot(w1_z, w2_z)) / (w1_n * (float(np.linalg.norm(w2_z)) + 1e-8))
+        corrs[idx_d] = c
+        scores[idx_d] = c - 0.06 * ((d / denom_lag) ** 2)
 
-    pk_i = int(np.argmax(corrs))
+    pk_i = int(np.argmax(scores))
     best_corr = float(corrs[pk_i])
-    if best_corr < 0.25:
+    if best_corr < 0.40:
         return 0.0
 
-    # Sub-millisecond parabolic refinement on concave peak
+    # Sub-millisecond parabolic refinement on concave raw correlation peak
     delta_f = 0.0
     if 0 < pk_i < len(corrs) - 1:
         y0, y1, y2 = float(corrs[pk_i - 1]), float(corrs[pk_i]), float(corrs[pk_i + 1])
@@ -1065,20 +1072,24 @@ def _retrocheck_loop_seam(
     end_sec: float,
     bpm: float,
     meter_hint: int = 4,
+    max_total_shift_sec: float = 0.035,
 ) -> tuple[float, float]:
-    """Closed-loop self-verification: iteratively correct end_sec until seam error <= 3 ms."""
+    """Closed-loop self-verification: iteratively refine end_sec within +-35 ms until seam error <= 3 ms."""
     max_s = len(audio) / float(sr) - 0.05
-    best_e = min(max_s, end_sec)
+    orig_e = min(max_s, end_sec)
+    lo_e = max(start_sec + 6.0, orig_e - max_total_shift_sec)
+    hi_e = min(max_s, orig_e + max_total_shift_sec)
+    best_e = orig_e
     best_err = _measure_loop_seam_err_sec(audio, sr, start_sec, best_e, bpm, meter_hint=meter_hint)
     for _ in range(3):
         if abs(best_err) <= 0.003:
             break
-        cand_e = min(max_s, max(start_sec + 6.0, best_e - best_err))
+        cand_e = min(hi_e, max(lo_e, best_e - best_err))
         cand_err = _measure_loop_seam_err_sec(audio, sr, start_sec, cand_e, bpm, meter_hint=meter_hint)
         if abs(cand_err) < abs(best_err):
             best_e, best_err = cand_e, cand_err
             continue
-        cand_e2 = min(max_s, max(start_sec + 6.0, best_e - 0.5 * best_err))
+        cand_e2 = min(hi_e, max(lo_e, best_e - 0.5 * best_err))
         cand_err2 = _measure_loop_seam_err_sec(audio, sr, start_sec, cand_e2, bpm, meter_hint=meter_hint)
         if abs(cand_err2) < abs(best_err):
             best_e, best_err = cand_e2, cand_err2
@@ -1265,12 +1276,17 @@ def map_stem_name(filename: str) -> str | None:
     return None
 
 
-def analyze_stem(stem: np.ndarray, full_rms: float, sr: int) -> dict[str, float]:
-    # 45 Hz HP prevents DC/sub-rumble from inflating stem RMS while preserving full bass fundamentals (>= 41 Hz)
-    arr = stem.astype(np.float64)
+def _hp45_array(audio: np.ndarray, sr: int) -> np.ndarray:
+    """Apply consistent 45 Hz HP so DC/sub-rumble never skews stem-vs-mix RMS comparisons."""
+    arr = audio.astype(np.float64)
     if len(arr) >= 64:
         sos = butter(2, 45.0 / (0.5 * sr), btype="highpass", output="sos")
         arr = sosfilt(sos, arr, axis=0)
+    return arr
+
+
+def analyze_stem(stem: np.ndarray, full_rms: float, sr: int) -> dict[str, float]:
+    arr = _hp45_array(stem, sr)
     rms = float(np.sqrt(np.mean(arr**2)) + 1e-9)
     rel_db = 20.0 * math.log10(rms / max(full_rms, 1e-9))
 
@@ -1296,8 +1312,8 @@ def select_and_order_stems(
     mathematical residual `clean_inst - sum(kept_dedicated_stems)` so zero frequencies are
     ever shredded or dropped.
     """
-    full_rms = float(np.sqrt(np.mean(full_clip**2)) + 1e-9)
-    inst_rms = float(np.sqrt(np.mean(clean_inst**2)) + 1e-9) if clean_inst is not None else full_rms
+    full_rms = float(np.sqrt(np.mean(_hp45_array(full_clip, sr) ** 2)) + 1e-9)
+    inst_rms = float(np.sqrt(np.mean(_hp45_array(clean_inst, sr) ** 2)) + 1e-9) if clean_inst is not None else full_rms
     stats = {name: analyze_stem(arr, full_rms, sr) for name, arr in stems.items()}
 
     if custom_order:
@@ -1515,6 +1531,7 @@ def transparent_limit(
         return out
 
     la = max(4, int(round(sr * lookahead_ms / 1000.0)))
+    la += la % 2  # keep la even so size=(la+1) is odd and [i .. i+la] forward hold is exact for any lookahead_ms
     req_gain = np.where(tp_env > threshold, threshold / np.maximum(tp_env, 1e-9), 1.0).astype(np.float32)
 
     # Forward-looking minimum over [n .. n + la]: an impulse at t=0 pulls g_hold down strictly on [-la .. 0]
@@ -1584,7 +1601,7 @@ def ensemble_inst_spec(
     eb = sum((np.abs(s) ** 2 for s in sb), np.zeros_like(sb[0], dtype=np.float32))
     ea_p = np.power(ea.astype(np.float64), power)
     eb_p = np.power(eb.astype(np.float64), power)
-    w_a = (eb_p / (ea_p + eb_p + 1e-24)).astype(np.float32)
+    w_a = ((eb_p + 1e-30) / (ea_p + eb_p + 2e-30)).astype(np.float32)
 
     # Below 110 Hz there are no vocals: keep exact 50/50 average to preserve full kick/bass punch
     freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
@@ -1682,7 +1699,7 @@ def measure_lufs(audio: np.ndarray, sr: int, probe_wav: Path | None = None, targ
         return None
     z_abs = z[abs_mask]
     gamma_r = -0.691 + 10.0 * math.log10(float(np.mean(z_abs)) + 1e-18) - 10.0
-    rel_mask = l_j > gamma_r
+    rel_mask = abs_mask & (l_j > gamma_r)
     z_final = z[rel_mask] if np.any(rel_mask) else z_abs
     val = -0.691 + 10.0 * math.log10(float(np.mean(z_final)) + 1e-18)
     return float(val) if math.isfinite(val) and val > -70.0 else None
@@ -1700,7 +1717,7 @@ def export_car_m4a(
     loop_margin_sec: float = 0.0,
     already_cleaned: bool = False,
 ) -> None:
-    """Studio car mastering: 22 Hz Linkwitz-Riley clean -> core-loop BS.1770-4 EBU R128 gain ->
+    """Studio car mastering: 18 Hz 6th-order zero-phase clean -> core-loop BS.1770-4 EBU R128 gain ->
     strictly causal 4x True Peak lookahead limiting -> stripped 256 kbps AAC encode.
     """
     cleaned = audio.astype(np.float32, copy=True) if already_cleaned else subsonic_clean(audio, sr)

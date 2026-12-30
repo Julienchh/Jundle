@@ -198,8 +198,8 @@ def main() -> None:
     new_s, new_e = 4.55 + shift, 12.55 + shift
     assert 3.8 <= new_s <= 4.45, f"Vocal breath alignment missed silent gap: {new_s:.2f}s..{new_e:.2f}s"
 
-    # Verify V13 studio DSP:
-    # 1. Linkwitz-Riley 4th-order subsonic_clean (keeps 30 Hz intact within 0.6 dB, crushes 10 Hz sub-rumble)
+    # Verify V15 studio DSP:
+    # 1. Zero-phase 6th-order 18 Hz subsonic_clean (keeps 30 Hz intact within 0.65 dB, crushes 10 Hz sub-rumble)
     t2 = np.arange(sr * 2, dtype=np.float32) / sr
     s30 = np.stack([0.3 * np.sin(2 * np.pi * 30.0 * t2)] * 2, axis=1)
     s10 = np.stack([0.3 * np.sin(2 * np.pi * 10.0 * t2)] * 2, axis=1)
@@ -276,22 +276,30 @@ def main() -> None:
     s_b, e_b = pipeline.refine_loop_boundaries(bass60, sr, 4.0, 20.0, snap_start=True)
     assert abs(s_b - 4.0) < 1e-4, f"60 Hz steady bass caused false transient snap: {s_b}"
 
-    # 7. Closed-loop _retrocheck_loop_seam must pull +15/-15/-30/-50 ms real seam errors within +-4 ms!
+    # 7. Closed-loop _retrocheck_loop_seam must pull +15/-15/-30/+32 ms real seam errors within +-4 ms
+    #    AND must NOT be fooled by a syncopated 16th-note drum fill (+125 ms) in bar 8!
     t26 = np.arange(sr * 26, dtype=np.float32) / sr
     bph = (t26 * 2.0) % 1.0  # exact 120 BPM (0.500 s/beat)
-    # Soft kick + crisp hi-hat/snare pulse + bass + pad
     kick_r = 0.35 * np.exp(-bph * 18.0) * np.sin(2 * np.pi * 70.0 * t26)
     hat_r = 0.14 * np.exp(-bph * 45.0) * np.sin(2 * np.pi * 1800.0 * t26)
     pad_r = 0.15 * np.sin(2 * np.pi * 110.0 * t26) + 0.10 * np.sin(2 * np.pi * 330.0 * t26)
     groove = np.stack([kick_r + hat_r + pad_r] * 2, axis=1).astype(np.float32)
     s_true = 4.008  # Beat 1 + 8 ms offset
-    for inj_ms in (+15.0, -15.0, -30.0, -50.0):
+    for inj_ms in (+15.0, -15.0, -30.0, +32.0):
         bad_e = s_true + 16.000 + inj_ms / 1000.0
         fixed_e, rep_err = pipeline._retrocheck_loop_seam(groove, sr, s_true, bad_e, bpm=120.0, meter_hint=4)
         real_err_ms = (fixed_e - (s_true + 16.000)) * 1000.0
         assert abs(real_err_ms) <= 4.0, (
             f"Retrocheck failed for {inj_ms:+.0f} ms: residual={real_err_ms:+.1f} ms (reported {rep_err:+.1f} ms)"
         )
+    # Bar-8 16th-note drum fill (+125 ms syncopation) on a 0.0 ms exact loop must NOT break grid lock!
+    fill_groove = groove.copy()
+    bar8_mask = (t26 >= s_true + 14.0) & (t26 < s_true + 16.0)
+    fill_ph = ((t26 - 0.125) * 2.0) % 1.0
+    fill_hits = 0.45 * bar8_mask * np.exp(-fill_ph * 40.0) * np.sin(2 * np.pi * 1400.0 * t26)
+    fill_groove += np.stack([fill_hits, fill_hits], axis=1).astype(np.float32)
+    fill_e, _ = pipeline._retrocheck_loop_seam(fill_groove, sr, s_true, s_true + 16.000, bpm=120.0, meter_hint=4)
+    assert abs((fill_e - (s_true + 16.000)) * 1000.0) <= 4.0, f"Bar-8 drum fill pulled loop off grid: {(fill_e - (s_true + 16.000))*1000:.1f} ms"
 
     # 8. overrides.json custom_order supports 'keys_guitar'
     kg_ord, _ = pipeline.select_and_order_stems(
