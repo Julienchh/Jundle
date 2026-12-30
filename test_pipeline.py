@@ -135,6 +135,11 @@ def main() -> None:
         for s in entry["steps"]:
             sd = probe_dur(out_dir / s["file"])
             assert abs(sd - rev_dur) < 0.005, f"Step duration mismatch (loudnorm padding bug!): {sd} vs {rev_dur}"
+            # Verify zero AAC clipping directly on raw decoded float32 samples (without decode_to_wav's 0.95 cap)
+            chk_wav = root / f"chk_{s['instrument']}.wav"
+            pipeline.run_ffmpeg(["-i", str(out_dir / s["file"]), "-ac", "2", "-ar", str(sr), "-c:a", "pcm_f32le", str(chk_wav)])
+            step_wav, _ = sf.read(str(chk_wav), dtype="float32", always_2d=True)
+            assert float(np.max(np.abs(step_wav))) <= 0.96, f"AAC clipping detected in {s['instrument']}"
 
         probe = subprocess.run(
             ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", str(reveal_path)],

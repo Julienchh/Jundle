@@ -33,10 +33,10 @@ import mutagen
 import numpy as np
 import soundfile as sf
 
-PIPELINE_VERSION = 10
+PIPELINE_VERSION = 11
 MAX_STEPS = 5
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".wma"}
-DEFAULT_VOCAL_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+DEFAULT_VOCAL_MODEL = "mel_band_roformer_instrumental_becruily.ckpt"
 DEFAULT_MODEL = "BS-Roformer-SW.ckpt"
 SAMPLE_RATE = 44100
 PAD_SEC = 3.0
@@ -302,9 +302,17 @@ def extract_metadata(path: Path) -> dict[str, Any]:
 
 
 def decode_to_wav(src: Path, dst_wav: Path, sr: int = SAMPLE_RATE) -> tuple[np.ndarray, int]:
-    """Decode any audio format reliably via FFmpeg to stereo float32 WAV."""
+    """Decode any audio format reliably via FFmpeg to stereo float32 WAV.
+
+    Caps decoded inter-sample peaks (hot-mastered MP3s frequently overshoot 1.0..1.7)
+    to 0.95 so audio-separator's internal max_peak=0.98 normalizer never silently
+    attenuates separated stems relative to orig_clip.
+    """
     run_ffmpeg(["-i", str(src), "-ac", "2", "-ar", str(sr), "-c:a", "pcm_f32le", str(dst_wav)])
     data, rate = sf.read(str(dst_wav), dtype="float32", always_2d=True)
+    peak = float(np.max(np.abs(data))) if data.size else 0.0
+    if peak > 0.95:
+        data = (data * (0.95 / peak)).astype(np.float32)
     return data, rate
 
 
@@ -963,9 +971,25 @@ def select_and_order_stems(
     if "vocals" in stems and "vocals" not in active and len(active) < 2:
         active.append("vocals")
 
-    # Cap at MAX_STEPS (5 = Bandle sweet spot): if >5 stems qualify, drop the weakest melodic stem
-    # (guitar/piano) so it folds seamlessly into `other` = clean_inst - sum(kept).
+    # Cap at MAX_STEPS (5 = Bandle sweet spot):
+    # If both guitar & piano qualified as moderate complementary rhythm layers (< -14.5 dB and
+    # within 3.5 dB of each other), merge them into a richer `keys_guitar` step instead of dropping one.
+    # Otherwise drop the weakest melodic stem so it folds seamlessly into `other`.
     while len(active) > MAX_STEPS:
+        if (
+            "guitar" in active
+            and "piano" in active
+            and stats["guitar"]["rel_db"] < -14.5
+            and stats["piano"]["rel_db"] < -14.5
+            and abs(stats["guitar"]["rel_db"] - stats["piano"]["rel_db"]) <= 3.5
+        ):
+            kg_arr = stems["guitar"].astype(np.float32) + stems["piano"].astype(np.float32)
+            stats["keys_guitar"] = analyze_stem(kg_arr, full_rms, sr)
+            active.remove("guitar")
+            active.remove("piano")
+            active.append("keys_guitar")
+            continue
+
         droppable = [s for s in ("guitar", "piano", "keys_guitar") if s in active]
         if not droppable:
             break
@@ -1013,8 +1037,8 @@ def apply_fades(audio: np.ndarray, sr: int, fade_in_ms: float = 8.0, fade_out_ms
     return out
 
 
-def soft_limit(audio: np.ndarray, knee: float = 0.78, ceiling: float = 0.90) -> np.ndarray:
-    """Sample-exact transparent soft limiter (preserves exact loop length without clipping)."""
+def soft_limit(audio: np.ndarray, knee: float = 0.72, ceiling: float = 0.84) -> np.ndarray:
+    """Sample-exact transparent soft limiter (leaves headroom for AAC inter-sample peaks)."""
     out = audio.astype(np.float32, copy=True)
     mag = np.abs(out)
     over = mag > knee
@@ -1043,42 +1067,66 @@ def assess_source_quality(stereo: np.ndarray, sr: int) -> str | None:
     return None
 
 
+def measure_lufs(audio: np.ndarray, sr: int, probe_wav: Path, target_lufs: float = -14.0) -> float | None:
+    """Read-only EBU R128 integrated loudness probe (returns LUFS or None if silent)."""
+    sf.write(str(probe_wav), audio.astype(np.float32), sr, subtype="FLOAT")
+    probe_cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-i", str(probe_wav),
+        "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9:print_format=json",
+        "-f", "null", "-",
+    ]
+    probe = subprocess.run(probe_cmd, capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", probe.stderr, re.S)
+    if m:
+        try:
+            in_i = float(json.loads(m.group(0))["input_i"])
+            if math.isfinite(in_i) and in_i > -70.0:
+                return in_i
+        except (ValueError, KeyError):
+            pass
+    return None
+
+
 def export_car_m4a(
     audio: np.ndarray,
     sr: int,
     dst_m4a: Path,
     tmp_dir: Path,
     target_lufs: float = -14.0,
-    max_boost_db: float = 6.5,
+    max_makeup_db: float = 3.5,
+    ref_gain_db: float | None = None,
     seam_welded: bool = False,
 ) -> None:
-    """Sample-exact EBU R128 loudness gain + soft limit + optional fades + stripped AAC encode.
+    """Track-anchored, zero-clipping EBU R128 mastering + stripped AAC encode.
 
-    Avoids FFmpeg dynamic loudnorm filter because it pads clips to 100ms boundaries,
-    which breaks seamless musical looping and desyncs cumulative steps.
+    Anchors every step to the full track's reference gain (`ref_gain_db`) and allows at most
+    a gentle `max_makeup_db` perceptual lift on sparse early stems, clamped strictly below peak
+    distortion so solo drums/guitars never squash, clip, or magnify separation residue.
     """
     raw_wav = tmp_dir / f"{dst_m4a.stem}_raw.wav"
-    sf.write(str(raw_wav), audio.astype(np.float32), sr, subtype="FLOAT")
+    in_i = measure_lufs(audio, sr, raw_wav, target_lufs=target_lufs)
 
-    probe_cmd = [
-        "ffmpeg", "-y", "-hide_banner", "-i", str(raw_wav),
-        "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9:print_format=json",
-        "-f", "null", "-",
-    ]
-    probe = subprocess.run(probe_cmd, capture_output=True, text=True)
-    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", probe.stderr, re.S)
+    if ref_gain_db is not None:
+        gain_db = ref_gain_db
+        if in_i is not None and max_makeup_db > 0.0:
+            deficit_db = max(0.0, target_lufs - (in_i + ref_gain_db))
+            gain_db += min(max_makeup_db, deficit_db * 0.45)
+    elif in_i is not None:
+        gain_db = min(6.0, max(-12.0, target_lufs - in_i))
+    else:
+        gain_db = 0.0
 
-    gain_db = 0.0
-    if m:
-        try:
-            in_i = float(json.loads(m.group(0))["input_i"])
-            if math.isfinite(in_i) and in_i > -70.0:
-                effective_target = min(target_lufs, in_i + max_boost_db)
-                gain_db = effective_target - in_i
-        except (ValueError, KeyError):
-            pass
+    # Peak-safe ceiling BEFORE soft_limit so transients stay crisp and AAC never overshoots 0 dBFS
+    lin_gain = float(10.0 ** (gain_db / 20.0))
+    abs_audio = np.abs(audio)
+    peak_abs = float(np.max(abs_audio)) if abs_audio.size else 0.0
+    if peak_abs > 1e-6:
+        peak_p9995 = float(np.percentile(abs_audio, 99.95))
+        cap_abs = 0.92 / peak_abs
+        cap_p99 = (0.72 / peak_p9995) if peak_p9995 > 1e-6 else cap_abs
+        lin_gain = min(lin_gain, cap_abs, cap_p99)
 
-    gained = audio.astype(np.float32) * float(10.0 ** (gain_db / 20.0))
+    gained = audio.astype(np.float32) * lin_gain
     limited = soft_limit(gained)
     # Never fade to zero when seam_welded=True: sample -1 already connects seamlessly to sample 0!
     final = limited if seam_welded else apply_fades(limited, sr)
@@ -1108,8 +1156,8 @@ def make_ai_separator(
 ]:
     """Load 2-stage studio GPU models once in VRAM and return (vocal_sep_fn, inst_sep_fn).
 
-    Exposing Stage 1 separately lets process_track align loop boundaries to natural vocal breaths
-    BEFORE cropping and running Stage 2 (BS-RoFormer-SW) on the vocal-free instrumental.
+    Uses pure float32 in-memory inference (`return_numpy=True`) to avoid pydub's 16-bit
+    quantization and scratch WAV disk I/O.
     """
     import logging
     from audio_separator.separator import Separator
@@ -1134,6 +1182,7 @@ def make_ai_separator(
             output_dir=str(scratch_dir),
             output_format="WAV",
             normalization_threshold=0.98,
+            use_soundfile=True,
             use_autocast=False,
             mdxc_params=mdxc_hq,
         )
@@ -1145,33 +1194,29 @@ def make_ai_separator(
         output_dir=str(scratch_dir),
         output_format="WAV",
         normalization_threshold=0.98,
+        use_soundfile=True,
         use_autocast=False,
         mdxc_params=mdxc_hq,
     )
     inst_sep.load_model(model_filename=model_name)
 
-    def _run_and_read(sep_obj: Any, wav_path: Path) -> dict[str, np.ndarray]:
-        out_files = sep_obj.separate(str(wav_path))
+    def _run_in_memory(sep_obj: Any, wav_path: Path) -> dict[str, np.ndarray]:
+        arr, _ = sf.read(str(wav_path), dtype="float32", always_2d=True)
+        raw_out = sep_obj.model_instance.separate(arr.copy(), return_numpy=True)
         stems: dict[str, np.ndarray] = {}
-        try:
-            for f in out_files:
-                fp = Path(f)
-                if not fp.is_absolute():
-                    fp = scratch_dir / fp
-                name = map_stem_name(fp.name)
-                if name:
-                    arr, _ = sf.read(str(fp), dtype="float32", always_2d=True)
-                    stems[name] = arr
-        finally:
-            for f in out_files:
-                fp = Path(f)
-                if not fp.is_absolute():
-                    fp = scratch_dir / fp
-                fp.unlink(missing_ok=True)
+        for k, v in raw_out.items():
+            kl = k.lower()
+            name = kl if kl in ("vocals", "instrumental", "drums", "bass", "guitar", "piano", "other") else map_stem_name(f"({kl})")
+            if name:
+                stems[name] = np.asarray(v, dtype=np.float32)
+        if "instrumental" in stems and "vocals" not in stems:
+            stems["vocals"] = (arr - stems["instrumental"]).astype(np.float32)
+        elif "vocals" in stems and "instrumental" not in stems and len(stems) == 1:
+            stems["instrumental"] = (arr - stems["vocals"]).astype(np.float32)
         return stems
 
-    vocal_fn = (lambda wav_p, _wd: _run_and_read(vocal_sep, wav_p)) if vocal_sep is not None else None
-    inst_fn = lambda wav_p, _wd: _run_and_read(inst_sep, wav_p)
+    vocal_fn = (lambda wav_p, _wd: _run_in_memory(vocal_sep, wav_p)) if vocal_sep is not None else None
+    inst_fn = lambda wav_p, _wd: _run_in_memory(inst_sep, wav_p)
     return vocal_fn, inst_fn
 
 
@@ -1389,6 +1434,10 @@ def process_track(
         orig_export, loop_margin = wrap_loop_margins(orig_loop, sr) if orig_welded else (orig_loop, 0.0)
         inst_export = wrap_loop_margins(inst_loop, sr)[0] if (inst_loop is not None and inst_welded) else inst_loop
 
+        # Anchor every step's mastering gain to the full original mix's EBU R128 loudness (-14 LUFS)
+        ref_lufs = measure_lufs(orig_export, sr, tmp_dir / "ref_probe.wav", target_lufs=-14.0)
+        ref_gain_db = min(10.0, max(-12.0, -14.0 - ref_lufs)) if ref_lufs is not None else 0.0
+
         # Identify the last instrumental step before vocals -> in 2-stage mode it becomes exact clean_inst!
         last_inst_idx = max(
             (i for i, name in enumerate(ordered) if name != "vocals"),
@@ -1417,7 +1466,15 @@ def process_track(
             else:
                 raw_step_loop, welded = make_seamless_loop(acc_padded, trim_left, exact_len, sr)
                 step_audio = wrap_loop_margins(raw_step_loop, sr)[0] if welded else raw_step_loop
-            export_car_m4a(step_audio, sr, out_data_dir / rel_file, tmp_dir, seam_welded=welded)
+            export_car_m4a(
+                step_audio,
+                sr,
+                out_data_dir / rel_file,
+                tmp_dir,
+                max_makeup_db=0.0 if is_full_final else 3.5,
+                ref_gain_db=ref_gain_db,
+                seam_welded=welded,
+            )
             steps_meta.append({
                 "instrument": stem_name,
                 "label": STEM_LABELS.get(stem_name, stem_name),
@@ -1425,7 +1482,15 @@ def process_track(
             })
 
         reveal_rel = f"tracks/{track_id}/reveal.m4a"
-        export_car_m4a(orig_export, sr, out_data_dir / reveal_rel, tmp_dir, seam_welded=orig_welded)
+        export_car_m4a(
+            orig_export,
+            sr,
+            out_data_dir / reveal_rel,
+            tmp_dir,
+            max_makeup_db=0.0,
+            ref_gain_db=ref_gain_db,
+            seam_welded=orig_welded,
+        )
 
         entry = {
             "id": track_id,
@@ -1463,9 +1528,10 @@ def write_catalog(out_data_dir: Path, entries: list[dict[str, Any]]) -> Path:
     return cat_path
 
 
-def find_audio_files(input_dir: Path) -> list[Path]:
+def find_audio_files(input_dir: Path, recursive: bool = True) -> list[Path]:
+    it = input_dir.rglob("*") if recursive else input_dir.iterdir()
     return sorted(
-        p for p in input_dir.rglob("*")
+        p for p in it
         if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
     )
 
@@ -1479,6 +1545,7 @@ def main() -> int:
     parser.add_argument("--overrides", type=Path, default=Path("overrides.json"), help="Fichier JSON de recalages manuels")
     parser.add_argument("--clip-sec", type=float, default=14.0, help="Durée cible des extraits en secondes (défaut: 14)")
     parser.add_argument("--limit", type=int, default=0, help="Limiter au N premiers morceaux (0 = tous)")
+    parser.add_argument("--top-level", action="store_true", help="Ne scanner que la racine de input_dir (ignorer les sous-dossiers)")
     parser.add_argument("--force", action="store_true", help="Recalculer même si déjà en cache")
     parser.add_argument("--no-year-lookup", action="store_true", help="Désactiver la recherche en ligne de l'année de sortie")
     parser.add_argument("--show-titles", action="store_true", help="Afficher artiste/titre dans la console (sinon mode aveugle)")
@@ -1488,7 +1555,7 @@ def main() -> int:
         print(f"Erreur : dossier introuvable : {args.input_dir}", file=sys.stderr)
         return 1
 
-    files = find_audio_files(args.input_dir)
+    files = find_audio_files(args.input_dir, recursive=not args.top_level)
     if args.limit > 0:
         files = files[: args.limit]
     if not files:
