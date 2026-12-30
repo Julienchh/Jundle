@@ -2,6 +2,8 @@
   "use strict";
 
   const AUDIO_CACHE = "bandle-audio-v10";
+  const PREFETCH_CACHE = "bandle-prefetch-v1";
+  const PREFETCH_AHEAD = 10;
   const STORAGE_KEY = "bandle-fr-state-v1";
   const DATA_BASE = "/data/";
   const LIVE_API = "/api/state";
@@ -55,6 +57,8 @@
   const state = {
     catalog: [],
     cachedTrackIds: new Set(),
+    prefetchedTrackIds: new Set(),
+    upNext: [],
     prefs: loadPrefs(),
     round: 0,
     track: null,
@@ -672,9 +676,13 @@
     if (tab === "admin") renderAdminList();
     if (tab === "play" && state.filterDirty) {
       state.filterDirty = false;
+      state.upNext = [];
       const pool = filteredPool();
       if (!state.track || !pool.some((t) => t.id === state.track.id)) {
         pickNextTrack();
+      } else {
+        refillUpNext(state.track.id);
+        schedulePrefetch();
       }
     }
   }
@@ -689,6 +697,7 @@
 
   async function refreshCachedIds() {
     state.cachedTrackIds.clear();
+    state.prefetchedTrackIds.clear();
     if ("caches" in window) {
       try {
         const cache = await caches.open(AUDIO_CACHE);
@@ -697,6 +706,16 @@
         for (const track of state.catalog) {
           if (trackUrls(track).every((u) => cachedSet.has(u))) {
             state.cachedTrackIds.add(track.id);
+          }
+        }
+      } catch {}
+      try {
+        const pCache = await caches.open(PREFETCH_CACHE);
+        const pKeys = await pCache.keys();
+        const pSet = new Set(pKeys.map((r) => r.url));
+        for (const track of state.catalog) {
+          if (trackUrls(track).every((u) => pSet.has(u))) {
+            state.prefetchedTrackIds.add(track.id);
           }
         }
       } catch {}
@@ -743,14 +762,103 @@
   }
 
   function filteredPool() {
-    const mustOffline = !navigator.onLine || state.prefs.offlineOnly;
     return state.catalog.filter((t) => {
-      if (mustOffline && !state.cachedTrackIds.has(t.id)) return false;
+      if (state.prefs.offlineOnly && !state.cachedTrackIds.has(t.id)) return false;
+      if (!navigator.onLine && !state.cachedTrackIds.has(t.id) && !state.prefetchedTrackIds.has(t.id)) return false;
       if (state.prefs.minSteps > 0 && t.steps.length < state.prefs.minSteps) return false;
       if (state.prefs.decades.length > 0 && !state.prefs.decades.includes(t.decade || "autre")) return false;
       if (state.prefs.artists.length > 0 && !trackMatchesSelectedArtists(t, state.prefs.artists)) return false;
       return true;
     });
+  }
+
+  let prefetchRunId = 0;
+
+  function refillUpNext(excludeId = null) {
+    const pool = filteredPool();
+    const poolIds = new Set(pool.map((t) => t.id));
+    const played = new Set(state.prefs.playedIds);
+
+    const next = [];
+    const seen = new Set();
+    if (excludeId) seen.add(excludeId);
+    for (const id of state.upNext) {
+      if (poolIds.has(id) && !played.has(id) && !seen.has(id)) {
+        next.push(id);
+        seen.add(id);
+      }
+    }
+
+    const remaining = pool.filter((t) => !played.has(t.id) && !seen.has(t.id));
+    // Prefer already-prefetched items first if offline/reloaded, otherwise pure shuffle
+    while (next.length < PREFETCH_AHEAD && remaining.length > 0) {
+      const idx = Math.floor(Math.random() * remaining.length);
+      const picked = remaining.splice(idx, 1)[0];
+      next.push(picked.id);
+    }
+    state.upNext = next;
+  }
+
+  async function schedulePrefetch() {
+    if (!navigator.onLine || !("caches" in window) || state.dlAbort) return;
+    const myRun = ++prefetchRunId;
+    const byId = new Map(state.catalog.map((t) => [t.id, t]));
+    const targets = [];
+    if (state.track) targets.push(state.track);
+    for (const id of state.upNext) {
+      const t = byId.get(id);
+      if (t) targets.push(t);
+    }
+    if (targets.length === 0) return;
+
+    try {
+      const cache = await caches.open(PREFETCH_CACHE);
+      const keepUrls = new Set();
+      targets.forEach((t) => trackUrls(t).forEach((u) => keepUrls.add(u)));
+
+      // Evict old tracks outside the rolling 10-track window so phone storage stays tiny (~25 MB)
+      const existingKeys = await cache.keys();
+      const cachedUrls = new Set();
+      for (const req of existingKeys) {
+        if (!keepUrls.has(req.url)) {
+          await cache.delete(req);
+        } else {
+          cachedUrls.add(req.url);
+        }
+      }
+      state.prefetchedTrackIds.clear();
+      for (const t of targets) {
+        if (trackUrls(t).every((u) => cachedUrls.has(u))) {
+          state.prefetchedTrackIds.add(t.id);
+        }
+      }
+
+      for (const track of targets) {
+        if (myRun !== prefetchRunId || !navigator.onLine || state.dlAbort) return;
+        if (state.cachedTrackIds.has(track.id) || state.prefetchedTrackIds.has(track.id)) continue;
+        const urls = trackUrls(track);
+        let allOk = true;
+        for (const u of urls) {
+          if (myRun !== prefetchRunId || !navigator.onLine || state.dlAbort) return;
+          if (cachedUrls.has(u)) continue;
+          try {
+            const resp = await fetch(u);
+            if (resp.ok) {
+              await cache.put(u, resp);
+              cachedUrls.add(u);
+            } else {
+              allOk = false;
+            }
+          } catch {
+            return; // Network dropped mid-prefetch -> stop quietly until back online
+          }
+        }
+        if (allOk) {
+          state.prefetchedTrackIds.add(track.id);
+          if (state.track && state.track.id === track.id) updateTrackSourcePill();
+        }
+      }
+    } catch {}
   }
 
   function markTrackSolved(trackId) {
@@ -808,23 +916,26 @@
       return;
     }
 
-    const played = new Set(state.prefs.playedIds);
-    let candidates = pool.filter((t) => !played.has(t.id));
-    if (candidates.length === 0) {
-      const poolIds = new Set(pool.map((t) => t.id));
-      state.prefs.playedIds = state.prefs.playedIds.filter((id) => !poolIds.has(id));
-      savePrefs();
-      candidates = pool;
-    }
-
-    // Avoid immediately repeating the exact same skipped track when pressing "Suivant"
+    const poolById = new Map(pool.map((t) => [t.id, t]));
     const curId = state.track ? state.track.id : null;
-    if (curId && candidates.length > 1) {
-      candidates = candidates.filter((t) => t.id !== curId);
+    refillUpNext(curId);
+
+    if (state.upNext.length === 0) {
+      const played = new Set(state.prefs.playedIds);
+      const unplayed = pool.filter((t) => !played.has(t.id));
+      if (unplayed.length === 0) {
+        const poolIds = new Set(pool.map((t) => t.id));
+        state.prefs.playedIds = state.prefs.playedIds.filter((id) => !poolIds.has(id));
+        savePrefs();
+      }
+      refillUpNext(pool.length > 1 ? curId : null);
     }
 
-    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    const nextId = state.upNext.shift();
+    const chosen = (nextId && poolById.get(nextId)) || pool[Math.floor(Math.random() * pool.length)];
+    refillUpNext(chosen.id);
     startTrack(chosen, false);
+    schedulePrefetch();
   }
 
   function preloadNext() {
@@ -1022,11 +1133,13 @@
   }
 
   function updateTrackSourcePill() {
-    const cached = state.track && state.cachedTrackIds.has(state.track.id);
+    const id = state.track ? state.track.id : null;
+    const cached = id && state.cachedTrackIds.has(id);
+    const prefetched = id && state.prefetchedTrackIds.has(id);
     const dot = el.trackSourcePill.querySelector(".dot");
     const txt = el.trackSourcePill.querySelector(".status-text");
-    if (dot) dot.className = `dot ${cached ? "ok" : ""}`;
-    if (txt) txt.textContent = cached ? "Hors-ligne" : "NAS";
+    if (dot) dot.className = `dot ${cached || prefetched ? "ok" : ""}`;
+    if (txt) txt.textContent = cached ? "Hors-ligne" : prefetched ? "Préchargé" : "NAS";
   }
 
   function renderPlayButton() {
@@ -1519,7 +1632,9 @@
 
   async function clearAudioCache() {
     if (!("caches" in window)) return;
+    prefetchRunId += 1;
     await caches.delete(AUDIO_CACHE);
+    await caches.delete(PREFETCH_CACHE);
     await refreshCachedIds();
     el.dlWrap.classList.add("hidden");
   }
@@ -1920,6 +2035,7 @@
   window.addEventListener("online", () => {
     updateNetworkBadge();
     scheduleBroadcast();
+    schedulePrefetch();
   });
   window.addEventListener("offline", updateNetworkBadge);
 

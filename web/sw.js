@@ -1,5 +1,6 @@
-const SHELL_CACHE = "bandle-shell-v22";
+const SHELL_CACHE = "bandle-shell-v23";
 const AUDIO_CACHE = "bandle-audio-v10";
+const PREFETCH_CACHE = "bandle-prefetch-v1";
 const SHELL_ASSETS = [
   "/play",
   "/index.html",
@@ -22,7 +23,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== SHELL_CACHE && k !== AUDIO_CACHE)
+          .filter((k) => k !== SHELL_CACHE && k !== AUDIO_CACHE && k !== PREFETCH_CACHE)
           .map((k) => caches.delete(k))
       )
     ).then(() => self.clients.claim())
@@ -89,14 +90,18 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Audio tracks: cache-first with versioned query string (?v=rev) + proper HTTP 206 Range support.
+  // Audio tracks: cache-first across permanent offline cache + rolling 10-track prefetch buffer
   if (url.pathname.includes("/data/tracks/") && url.pathname.endsWith(".m4a")) {
     event.respondWith(
-      caches.open(AUDIO_CACHE).then(async (cache) => {
-        const cached = await cache.match(url.href);
-        if (cached) return serveRangeFromCache(request, cached);
+      (async () => {
+        const audioCache = await caches.open(AUDIO_CACHE);
+        const hit = await audioCache.match(url.href);
+        if (hit) return serveRangeFromCache(request, hit);
+        const prefetchCache = await caches.open(PREFETCH_CACHE);
+        const preHit = await prefetchCache.match(url.href);
+        if (preHit) return serveRangeFromCache(request, preHit);
         return fetch(request);
-      })
+      })()
     );
     return;
   }
