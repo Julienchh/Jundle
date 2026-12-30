@@ -16,6 +16,7 @@
     other: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
     vocals: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
     lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    plus: '<line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -299,6 +300,11 @@
     btnPlay: $("btn-play"),
     btnAddStep: $("btn-add-step"),
     btnAddStepCount: $("btn-add-step-count"),
+    btnOpenGuess: $("btn-open-guess"),
+    btnGuessBadge: $("btn-guess-badge"),
+    btnCloseGuess: $("btn-close-guess"),
+    guessBackdrop: $("guess-backdrop"),
+    actionRow: $("action-row"),
     btnReveal: $("btn-reveal"),
     btnNextTrack: $("btn-next-track"),
     statTotal: $("stat-total"),
@@ -516,6 +522,7 @@
 
     el.guessInput.value = "";
     el.guessSuggestions.innerHTML = "";
+    setGuessSheetOpen(false);
 
     bufferCache.clear();
     pausedOffset = 0;
@@ -684,10 +691,20 @@
     state.revealed = true;
     state.unlockedStep = state.track.steps.length - 1;
     state.playingStep = "reveal";
+    setGuessSheetOpen(false);
     switchAudioTo(stepUrl(state.track, "reveal"), true);
     renderRound();
     updateMediaSession();
     scheduleBroadcast();
+  }
+
+  function setGuessSheetOpen(open) {
+    if (!el.guessCard || !el.guessBackdrop) return;
+    el.guessCard.classList.toggle("open", open);
+    el.guessBackdrop.classList.toggle("open", open);
+    if (open && !state.revealed) {
+      setTimeout(() => el.guessInput.focus(), 80);
+    }
   }
 
   function updateMediaSession() {
@@ -792,22 +809,25 @@
     updateTrackSourcePill();
     renderVinyl(t);
 
-    // Mixer rows
+    // Mixer rows (tapping the very next locked step unlocks it directly!)
     el.stepsCounter.textContent = `${state.revealed ? totalSteps : state.unlockedStep + 1} / ${totalSteps}`;
     el.stepsGrid.innerHTML = "";
     t.steps.forEach((step, idx) => {
       const unlocked = idx <= state.unlockedStep || state.revealed;
+      const nextUnlockable = !unlocked && !state.revealed && idx === state.unlockedStep + 1;
       const current = state.playingStep === idx;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `track-row ${unlocked ? "unlocked" : "locked"} ${current ? "current" : ""}`;
-      btn.disabled = !unlocked;
-      const iconHtml = unlocked ? iconSvg(step.instrument) : iconSvg("lock");
+      btn.className = `track-row ${unlocked ? "unlocked" : nextUnlockable ? "next-unlockable" : "locked"} ${current ? "current" : ""}`;
+      btn.disabled = !unlocked && !nextUnlockable;
+      const iconHtml = unlocked ? iconSvg(step.instrument) : nextUnlockable ? iconSvg("plus") : iconSvg("lock");
       const labelText = unlocked ? step.label : `Piste ${idx + 1}`;
       const stateHtml = current
         ? `<span class="track-state"><span class="dot accent" aria-hidden="true"></span><span>En écoute</span></span>`
         : unlocked
         ? `<span class="track-state"><span class="dot" aria-hidden="true"></span></span>`
+        : nextUnlockable
+        ? `<span class="track-state">Débloquer</span>`
         : `<span class="track-state"></span>`;
 
       btn.innerHTML = `
@@ -817,6 +837,7 @@
         ${stateHtml}
       `;
       if (unlocked) btn.addEventListener("click", () => selectStep(idx));
+      else if (nextUnlockable) btn.addEventListener("click", addInstrument);
       el.stepsGrid.appendChild(btn);
     });
 
@@ -850,22 +871,31 @@
     const addLabel = el.btnAddStep.querySelector(".btn-label");
     el.btnAddStep.disabled = state.revealed;
     if (hasMore) {
-      addLabel.textContent = "Ajouter un instrument";
-      el.btnAddStepCount.textContent = `${state.unlockedStep + 2} / ${totalSteps}`;
+      addLabel.textContent = "Piste";
+      el.btnAddStepCount.textContent = `${state.unlockedStep + 2}/${totalSteps}`;
       el.btnAddStepCount.classList.remove("hidden");
     } else if (state.revealed) {
-      addLabel.textContent = "Toutes les pistes sont ouvertes";
+      addLabel.textContent = "Pistes ouvertes";
       el.btnAddStepCount.classList.add("hidden");
     } else {
-      addLabel.textContent = "Dernière piste — révéler le titre";
+      addLabel.textContent = "Révéler";
       el.btnAddStepCount.classList.add("hidden");
     }
     el.btnReveal.disabled = state.revealed;
 
-    // Guess panel visibility
+    // Guess panel & mobile trigger visibility
     const showGuessCard = state.prefs.showGuessBar && (!state.revealed || state.guesses.length > 0);
     el.guessCard.classList.toggle("hidden", !showGuessCard);
     el.guessForm.classList.toggle("hidden", state.revealed);
+    if (el.btnOpenGuess && el.actionRow) {
+      const showTrigger = state.prefs.showGuessBar && (!state.revealed || state.guesses.length > 0);
+      el.btnOpenGuess.classList.toggle("hidden", !showTrigger);
+      el.actionRow.classList.toggle("single", !showTrigger);
+      if (el.btnGuessBadge) {
+        el.btnGuessBadge.textContent = String(state.guesses.length);
+        el.btnGuessBadge.classList.toggle("hidden", state.guesses.length === 0);
+      }
+    }
     if (state.revealed) el.guessSuggestions.innerHTML = "";
     renderGuessHistory();
 
@@ -1007,6 +1037,7 @@
 
     el.guessInput.value = "";
     el.guessSuggestions.innerHTML = "";
+    setGuessSheetOpen(false);
     state.guesses.unshift({
       status: "wrong",
       label: text,
@@ -1257,6 +1288,12 @@
   el.btnAddStep.addEventListener("click", addInstrument);
   el.btnReveal.addEventListener("click", revealAnswer);
   el.btnNextTrack.addEventListener("click", pickNextTrack);
+  if (el.btnOpenGuess) el.btnOpenGuess.addEventListener("click", () => setGuessSheetOpen(true));
+  if (el.btnCloseGuess) el.btnCloseGuess.addEventListener("click", () => setGuessSheetOpen(false));
+  if (el.guessBackdrop) el.guessBackdrop.addEventListener("click", () => setGuessSheetOpen(false));
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") setGuessSheetOpen(false);
+  });
   $("btn-reload-cat").addEventListener("click", loadCatalog);
   $("btn-sync-cat").addEventListener("click", loadCatalog);
 

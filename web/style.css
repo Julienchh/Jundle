@@ -145,7 +145,7 @@ input {
   position: sticky;
   top: 0;
   z-index: 20;
-  height: 56px;
+  height: 48px;
   padding: 0 16px;
   display: flex;
   align-items: center;
@@ -225,8 +225,8 @@ input {
   border: 1px solid transparent;
   border-radius: var(--r-ctrl);
   color: var(--text-muted);
-  min-height: 52px;
-  padding: 6px 8px;
+  min-height: 44px;
+  padding: 4px 8px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -234,7 +234,7 @@ input {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
@@ -262,7 +262,7 @@ input {
 .workspace {
   flex: 1;
   width: 100%;
-  padding: 16px 16px calc(80px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 12px calc(64px + env(safe-area-inset-bottom, 0px));
 }
 
 /* =========================================================
@@ -391,27 +391,39 @@ input {
 }
 
 /* =========================================================
-   PLAY VIEW — Turntable stage + Mixer & Guess console
+   PLAY VIEW — Zero-scroll mobile cockpit + Desktop 2-col studio
    ========================================================= */
 .play-layout {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .play-stage,
 .play-console {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
+  display: contents;
 }
 
 /* Deck Card (The craft moment: 45-RPM Vinyl Turntable) */
 .deck-card {
+  order: 1;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
+  padding: 12px;
+}
+
+.mixer-card {
+  order: 2;
+  padding: 12px;
+}
+
+.mixer-card .card-head {
+  margin-bottom: 8px;
+}
+
+.controls {
+  order: 3;
 }
 
 .deck-top {
@@ -434,12 +446,12 @@ input {
 .platter-stage {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .turntable {
-  width: 96px;
-  height: 96px;
+  width: 72px;
+  height: 72px;
   flex-shrink: 0;
 }
 
@@ -488,13 +500,14 @@ input {
 .deck-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: 30px;
+  font-size: 26px;
   line-height: 1.08;
   font-weight: 400;
   color: var(--text);
 }
 
 .deck-sub {
+  display: none;
   margin: 0;
   font-size: 13px;
   line-height: 18px;
@@ -510,8 +523,8 @@ input {
 }
 
 .reveal-artist {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   color: var(--accent);
 }
@@ -519,7 +532,7 @@ input {
 .reveal-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: 30px;
+  font-size: 26px;
   line-height: 1.08;
   font-weight: 400;
   color: var(--text);
@@ -582,7 +595,7 @@ input {
 .scrubber-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .progress-bar {
@@ -650,15 +663,61 @@ input {
   gap: 8px;
 }
 
+.transport-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+}
+
+.transport-side {
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.transport-play {
+  min-height: 48px;
+}
+
+.action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.action-row.single {
+  grid-template-columns: 1fr;
+}
+
+.btn-guess-trigger {
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 14px;
+  justify-content: center;
+  background-color: var(--surface-raised);
+  color: var(--text);
+  border-color: rgba(232, 100, 64, 0.42);
+  box-shadow: var(--top-highlight);
+}
+
+.btn-guess-trigger .ico {
+  color: var(--accent);
+}
+
+.btn-guess-trigger:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  border-color: var(--accent);
+}
+
 .btn {
   appearance: none;
   border: 1px solid transparent;
   border-radius: var(--r-ctrl);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 20px;
   font-weight: 500;
-  min-height: 48px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 0 14px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -683,7 +742,8 @@ input {
 
 /* Off-white primary on dark (deliberate, zero glow) */
 .btn-primary {
-  min-height: 56px;
+  min-height: 48px;
+  font-size: 15px;
   background-color: var(--text);
   color: var(--bg-deep);
   border-color: var(--text);
@@ -704,7 +764,7 @@ input {
 }
 
 .btn-secondary {
-  min-height: 52px;
+  min-height: 48px;
   background-color: var(--surface-raised);
   color: var(--text);
   border-color: var(--hairline-strong);
@@ -737,6 +797,7 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .btn-count {
@@ -744,7 +805,9 @@ input {
   background-color: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--r-sm);
-  padding: 2px 8px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-hint-dark {
@@ -820,8 +883,8 @@ input {
 .track-row {
   appearance: none;
   width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 0 10px;
   border-radius: var(--r-ctrl);
   border: 1px solid transparent;
   background-color: transparent;
@@ -830,9 +893,9 @@ input {
   line-height: 20px;
   font-weight: 400;
   display: grid;
-  grid-template-columns: 24px 20px minmax(0, 1fr) auto;
+  grid-template-columns: 22px 18px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-align: left;
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
@@ -892,8 +955,23 @@ input {
   color: var(--text-secondary);
 }
 
+.track-row.next-unlockable {
+  opacity: 0.78;
+  color: var(--text-secondary);
+  border-color: var(--hairline);
+  border-style: dashed;
+  cursor: pointer;
+}
+
+.track-row.next-unlockable:hover {
+  opacity: 1;
+  color: var(--text);
+  background-color: var(--surface-raised);
+  border-style: solid;
+}
+
 .track-row.locked {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -903,16 +981,57 @@ input {
 }
 
 /* =========================================================
-   GUESS / PROPOSITION PANEL
+   GUESS / PROPOSITION PANEL (Bottom sheet on mobile, inline on desktop)
    ========================================================= */
+.guess-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background-color: rgba(12, 11, 9, 0.72);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-med) var(--ease);
+}
+
+.guess-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .guess-card {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  border-radius: 16px 16px 0 0;
+  border-bottom: none;
+  padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  max-height: 78dvh;
+  overflow-y: auto;
+  transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 240ms var(--ease), opacity var(--dur-med) var(--ease);
+}
+
+.guess-card.open {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .guess-card .card-head {
   margin-bottom: 0;
+}
+
+.guess-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .guess-form {
@@ -1582,11 +1701,67 @@ input {
 
   .play-stage,
   .play-console {
+    display: flex;
+    flex-direction: column;
     gap: 16px;
+    min-width: 0;
+  }
+
+  .deck-card,
+  .mixer-card,
+  .controls {
+    order: initial;
   }
 
   .deck-card {
+    padding: 20px;
     gap: 20px;
+  }
+
+  .mixer-card {
+    padding: 20px;
+  }
+
+  .mixer-card .card-head {
+    margin-bottom: 12px;
+  }
+
+  .deck-sub {
+    display: block;
+  }
+
+  .track-row {
+    min-height: 44px;
+    padding: 0 12px;
+    grid-template-columns: 24px 20px minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+
+  .transport-play {
+    min-height: 52px;
+  }
+
+  .action-row {
+    grid-template-columns: 1fr;
+  }
+
+  .btn-guess-trigger,
+  .guess-backdrop,
+  .guess-close-btn {
+    display: none !important;
+  }
+
+  .guess-card {
+    position: static;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+    border-radius: var(--r-card);
+    border-bottom: 1px solid var(--hairline);
+    padding: 20px;
+    max-height: none;
+    overflow: visible;
+    transition: none;
   }
 
   /* Featured vinyl centerpiece on desktop */

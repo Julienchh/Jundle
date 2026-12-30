@@ -158,7 +158,9 @@
                   </div>
                 </div>
               </div>
+            </article>
 
+            <div class="controls" aria-label="Commandes de lecture">
               <div class="scrubber-block">
                 <div
                   id="progress-bar"
@@ -182,36 +184,45 @@
                   <span id="time-total" class="mono-num">0:16</span>
                 </div>
               </div>
-            </article>
 
-            <div class="controls" aria-label="Commandes de lecture">
-              <button id="btn-play" class="btn btn-primary" type="button">
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-                <span class="btn-label">Écouter</span>
-              </button>
-
-              <button id="btn-add-step" class="btn btn-secondary btn-step-next" type="button">
-                <span class="btn-lead">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
-                  <span class="btn-label">Ajouter un instrument</span>
-                </span>
-                <span id="btn-add-step-count" class="mono-meta btn-count">2 / 5</span>
-              </button>
-
-              <div class="btn-row">
-                <button id="btn-reveal" class="btn btn-quiet" type="button">
+              <div class="transport-row">
+                <button id="btn-reveal" class="btn btn-quiet transport-side" type="button">
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
                   <span>Révéler</span>
                 </button>
-                <button id="btn-next-track" class="btn btn-quiet" type="button">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg>
+
+                <button id="btn-play" class="btn btn-primary transport-play" type="button">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                  <span class="btn-label">Écouter</span>
+                </button>
+
+                <button id="btn-next-track" class="btn btn-quiet transport-side" type="button">
                   <span>Suivant</span>
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg>
+                </button>
+              </div>
+
+              <div id="action-row" class="action-row">
+                <button id="btn-add-step" class="btn btn-secondary btn-step-next" type="button">
+                  <span class="btn-lead">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
+                    <span class="btn-label">Piste</span>
+                  </span>
+                  <span id="btn-add-step-count" class="mono-meta btn-count">2/5</span>
+                </button>
+
+                <button id="btn-open-guess" class="btn btn-guess-trigger" type="button">
+                  <span class="btn-lead">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    <span>Deviner</span>
+                  </span>
+                  <span id="btn-guess-badge" class="mono-meta btn-count hidden">0</span>
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- Colonne compagne : Console multi-pistes et propositions -->
+          <!-- Colonne compagne : Console multi-pistes et propositions (tiroir sur mobile) -->
           <div class="play-console">
             <section class="card mixer-card" aria-label="Pistes d'instruments">
               <div class="card-head">
@@ -221,10 +232,16 @@
               <div id="steps-grid" class="mixer-list"></div>
             </section>
 
+            <div id="guess-backdrop" class="guess-backdrop" aria-hidden="true"></div>
             <section id="guess-card" class="card guess-card hidden" aria-label="Proposer une réponse">
               <div class="card-head">
                 <h2>Proposition</h2>
-                <span id="guess-count" class="mono-meta"></span>
+                <div class="guess-head-right">
+                  <span id="guess-count" class="mono-meta"></span>
+                  <button id="btn-close-guess" class="icon-btn guess-close-btn" type="button" aria-label="Fermer">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                  </button>
+                </div>
               </div>
               <form id="guess-form" class="guess-form" autocomplete="off">
                 <div class="input-wrap">
