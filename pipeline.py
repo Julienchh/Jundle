@@ -1,0 +1,1551 @@
+#!/usr/bin/env python3
+"""Bandle FR — Smart offline audio pipeline.
+
+Scans an input folder of audio tracks, detects the most recognizable chorus/hook
+aligned to musical beats, separates 6 stems with BS-RoFormer-SW (GPU), filters
+out ghost/silent stems, orders instruments from least to most recognizable,
+builds car-normalized cumulative AAC (.m4a) clips with stripped metadata, and
+writes catalog.json for the offline PWA.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+import librosa
+import mutagen
+import numpy as np
+import soundfile as sf
+
+PIPELINE_VERSION = 10
+MAX_STEPS = 5
+AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".wma"}
+DEFAULT_VOCAL_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+DEFAULT_MODEL = "BS-Roformer-SW.ckpt"
+SAMPLE_RATE = 44100
+PAD_SEC = 3.0
+PICKUP_SEARCH_SEC = 0.85
+LOOP_MARGIN_SEC = 0.25
+
+STEM_LABELS = {
+    "drums": "Batterie",
+    "bass": "Basse",
+    "other": "Mélodie & Autre",
+    "guitar": "Guitare",
+    "piano": "Piano",
+    "keys_guitar": "Guitare & Claviers",
+    "vocals": "Voix",
+}
+
+# Pro-calibrated thresholds (safe with Stage-1 vocal removal + +6.5 dB boost cap):
+# keeps genuine 5th instruments (e.g. rhythm guitar / piano at -16..-18.5 dB with >=76% continuity)
+# while still rejecting -21..-24 dB shredded bleed ghosts.
+STEM_THRESHOLDS = {
+    "drums": {"rel_db": -18.5, "active_frac": 0.20},
+    "bass": {"rel_db": -15.8, "active_frac": 0.65},
+    "other": {"rel_db": -16.0, "active_frac": 0.50},
+    "guitar": {"rel_db": -18.8, "active_frac": 0.76},
+    "piano": {"rel_db": -18.8, "active_frac": 0.76},
+    "vocals": {"rel_db": -18.0, "active_frac": 0.22},
+}
+
+CLEANUP_PATTERNS = [
+    re.compile(r"\s*\[[A-Za-z0-9_-]{8,16}\]\s*$"),  # yt-dlp / YouTube IDs
+    re.compile(
+        r"\s*[\(\[]\s*(official|officiel|clip|audio|video|vidéo|lyrics?|paroles?|hd|hq|4k|remaster(ed)?|live|version|original|explicit|topic|ft\.?|feat\.?).*?[\)\]]",
+        re.I,
+    ),
+    re.compile(r"\s*[-–—|]\s*(official|clip officiel|audio officiel|paroles|lyrics).*$", re.I),
+    re.compile(r"^\s*\d{1,3}\s*[-._]\s*"),
+]
+
+SEPARATOR_RE = re.compile(r"\s+(?:-|–|—|\||_)\s+")
+
+
+def run_ffmpeg(args: list[str]) -> subprocess.CompletedProcess[str]:
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *args]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed ({res.returncode}): {res.stderr.strip()}")
+    return res
+
+
+def file_fingerprint(path: Path) -> str:
+    """Fast content hash (first 64KB + last 64KB + size), independent of filename."""
+    size = path.stat().st_size
+    h = hashlib.sha256()
+    h.update(str(size).encode())
+    with path.open("rb") as f:
+        h.update(f.read(65536))
+        if size > 65536:
+            f.seek(max(0, size - 65536))
+            h.update(f.read(65536))
+    return h.hexdigest()[:12]
+
+
+def clean_text(text: str) -> str:
+    s = text.strip()
+    for pat in CLEANUP_PATTERNS:
+        s = pat.sub("", s)
+    return re.sub(r"\s+", " ", s).strip(" -_")
+
+
+def _norm_lookup(text: str) -> str:
+    s = unicodedata.normalize("NFD", text or "")
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _load_known_tracklists() -> list[tuple[str, str, set[str]]]:
+    """Load optional local tracklists (input.txt / crash-test.txt) to clean tagless filenames."""
+    known: list[tuple[str, str, set[str]]] = []
+    seen: set[tuple[str, str]] = set()
+    base = Path(__file__).resolve().parent
+    for fname in ("input.txt", "crash-test.txt"):
+        p = base / fname
+        if not p.exists():
+            continue
+        for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if " - " not in line:
+                continue
+            a, t = [x.strip() for x in line.split(" - ", 1)]
+            if a and t and (a, t) not in seen:
+                seen.add((a, t))
+                toks = set(_norm_lookup(f"{a} {t}").split())
+                known.append((a, t, toks))
+    return known
+
+
+_KNOWN_TRACKLISTS: list[tuple[str, str, set[str]]] | None = None
+
+
+def match_known_track(raw_text: str) -> tuple[str, str] | None:
+    global _KNOWN_TRACKLISTS
+    if _KNOWN_TRACKLISTS is None:
+        _KNOWN_TRACKLISTS = _load_known_tracklists()
+    q_norm = _norm_lookup(raw_text)
+    q_toks = set(q_norm.split())
+    if len(q_toks) < 2:
+        return None
+    best: tuple[float, str, str] | None = None
+    for a, t, toks in _KNOWN_TRACKLISTS:
+        if not toks:
+            continue
+        # Require all distinctive words (>=3 chars) of artist+title to be present in filename
+        sig = {w for w in toks if len(w) >= 3} or toks
+        overlap = len(sig & q_toks) / len(sig)
+        if overlap >= 0.85:
+            score = overlap + len(sig) * 0.01
+            if best is None or score > best[0]:
+                best = (score, a, t)
+    return (best[1], best[2]) if best else None
+
+
+def lookup_itunes_metadata(
+    artist: str,
+    title: str,
+    cache_path: Path | None = None,
+) -> dict[str, Any]:
+    """Fetch original release year (and clean artist/title if tagless) via iTunes FR Search API.
+
+    ponytail: takes min(releaseDate) across top 25 matching iTunes FR results to bypass Best-Of
+    compilations without needing an API key or MusicBrainz's 1 req/s rate limit; occasional box-set
+    dates can be ±1-2 years off -> override in overrides.json if ever needed.
+    """
+    if not title:
+        return {}
+
+    unknown_artist = not artist or artist == "Inconnu"
+    term = title if unknown_artist else f"{artist} {title}"
+    key = f"{_norm_lookup(artist)}||{_norm_lookup(title)}"
+    cache: dict[str, Any] = {}
+    if cache_path and cache_path.exists():
+        try:
+            cache = json.loads(cache_path.read_text(encoding="utf-8"))
+            if key in cache:
+                cached = cache[key]
+                return {"year": cached} if isinstance(cached, int) else (cached or {})
+        except Exception:
+            cache = {}
+
+    result: dict[str, Any] = {}
+    try:
+        q = urllib.parse.urlencode({
+            "term": term,
+            "country": "FR",
+            "media": "music",
+            "entity": "song",
+            "limit": 25,
+        })
+        req = urllib.request.Request(
+            f"https://itunes.apple.com/search?{q}",
+            headers={"User-Agent": "bandle-fr/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            results = json.loads(resp.read().decode("utf-8")).get("results", [])
+
+        if unknown_artist and results:
+            # Infer artist + title from best overlapping iTunes item, then compute min year across all copies
+            q_toks = {w for w in _norm_lookup(title).split() if len(w) >= 2}
+            best_item = None
+            best_score = 0.0
+            for item in results:
+                cand_toks = {w for w in _norm_lookup(f"{item.get('artistName','')} {item.get('trackName','')}").split() if len(w) >= 2}
+                if not cand_toks:
+                    continue
+                inter = len(q_toks & cand_toks)
+                score = inter / max(1, len(cand_toks))
+                if inter >= 2 and score > best_score:
+                    best_score = score
+                    best_item = item
+            if best_item and best_score >= 0.45:
+                artist = clean_text(str(best_item.get("artistName", "")))
+                title = clean_text(str(best_item.get("trackName", "")))
+                if artist:
+                    result["artist"] = artist
+                if title:
+                    result["title"] = title
+
+        na, nt = _norm_lookup(artist), _norm_lookup(title)
+        a_last = na.split()[-1] if na else ""
+        t_toks = {w for w in nt.split() if len(w) >= 3}
+        years: list[int] = []
+        for item in results:
+            ia = _norm_lookup(item.get("artistName", ""))
+            it = _norm_lookup(item.get("trackName", ""))
+            rd = str(item.get("releaseDate", ""))
+            if len(rd) < 4 or not rd[:4].isdigit():
+                continue
+            yr = int(rd[:4])
+            if not (1920 <= yr <= 2027):
+                continue
+            artist_ok = (na and (na in ia or ia in na)) or (len(a_last) >= 4 and a_last in ia.split())
+            it_toks = set(it.split())
+            title_ok = (nt and (nt in it or it in nt)) or (len(t_toks) >= 2 and t_toks.issubset(it_toks))
+            if artist_ok and title_ok:
+                years.append(yr)
+        if years:
+            result["year"] = min(years)
+        time.sleep(0.12)
+    except Exception:
+        return {}
+
+    if cache_path:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache[key] = result
+        cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+    return result
+
+
+def extract_metadata(path: Path) -> dict[str, Any]:
+    """Read artist/title/year from audio tags with smart filename cleanup & tracklist fallback."""
+    artist = ""
+    title = ""
+    year: int | None = None
+
+    try:
+        audio = mutagen.File(str(path), easy=True)
+        if audio is not None:
+            raw_artist = audio.get("artist") or audio.get("albumartist")
+            raw_title = audio.get("title")
+            raw_date = audio.get("date") or audio.get("originaldate") or audio.get("year")
+            if raw_artist:
+                artist = clean_text(str(raw_artist[0]))
+            if raw_title:
+                title = clean_text(str(raw_title[0]))
+            if raw_date:
+                m = re.search(r"(19\d{2}|20\d{2})", str(raw_date[0]))
+                if m:
+                    year = int(m.group(1))
+    except Exception:
+        pass
+
+    if not artist or not title:
+        cleaned_stem = clean_text(path.stem)
+        # Try clean separators: " - ", " – ", " — ", " | ", " _ "
+        parts = SEPARATOR_RE.split(cleaned_stem, maxsplit=1)
+        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+            artist = artist or clean_text(parts[0])
+            title = title or clean_text(parts[1])
+        elif "_" in cleaned_stem and cleaned_stem.count("_") == 1:
+            fa, ft = cleaned_stem.split("_", 1)
+            if len(fa.strip()) >= 2 and len(ft.strip()) >= 2:
+                artist = artist or clean_text(fa)
+                title = title or clean_text(ft)
+        else:
+            known = match_known_track(cleaned_stem)
+            if known:
+                artist = artist or known[0]
+                title = title or known[1]
+            else:
+                title = title or cleaned_stem
+                artist = artist or "Inconnu"
+
+    decade = f"{(year // 10) * 10}s" if year else None
+    return {"artist": artist, "title": title, "year": year, "decade": decade}
+
+
+def decode_to_wav(src: Path, dst_wav: Path, sr: int = SAMPLE_RATE) -> tuple[np.ndarray, int]:
+    """Decode any audio format reliably via FFmpeg to stereo float32 WAV."""
+    run_ffmpeg(["-i", str(src), "-ac", "2", "-ar", str(sr), "-c:a", "pcm_f32le", str(dst_wav)])
+    data, rate = sf.read(str(dst_wav), dtype="float32", always_2d=True)
+    return data, rate
+
+
+def _normalize_01(arr: np.ndarray) -> np.ndarray:
+    lo = float(np.percentile(arr, 10))
+    hi = float(np.percentile(arr, 95))
+    if hi - lo < 1e-8:
+        return np.zeros_like(arr, dtype=np.float32)
+    return np.clip((arr - lo) / (hi - lo), 0.0, 1.0).astype(np.float32)
+
+
+def _checkerboard_novelty(sim: np.ndarray, half_width: int) -> np.ndarray:
+    """Foote (2000) Gaussian-tapered checkerboard novelty along main diagonal -> peaks at section boundaries."""
+    n = sim.shape[0]
+    w = max(2, min(half_width, n // 4))
+    g = np.exp(-0.5 * (np.linspace(-2.0, 2.0, 2 * w) ** 2))
+    kern = np.outer(g, g)
+    sign = np.ones((2 * w, 2 * w), dtype=np.float32)
+    sign[:w, w:] = -1.0
+    sign[w:, :w] = -1.0
+    kern = (kern * sign).astype(np.float32)
+
+    nov = np.zeros(n, dtype=np.float32)
+    for i in range(w, n - w):
+        patch = sim[i - w : i + w, i - w : i + w]
+        nov[i] = float(np.sum(patch * kern))
+    return np.maximum(0.0, nov)
+
+
+def _distinct_repeat_score(diag_mean: np.ndarray, clip_units: int, max_repeats: int = 3) -> np.ndarray:
+    """Count genuinely distinct non-overlapping chorus recurrences (prevents adjacent-beat & vamp inflation)."""
+    m = diag_mean.shape[0]
+    scores = np.zeros(m, dtype=np.float32)
+    min_sep = max(1, clip_units)
+    for i in range(m):
+        row = diag_mean[i].copy()
+        # Exclude self-overlap band
+        lo = max(0, i - min_sep + 1)
+        hi = min(m, i + min_sep)
+        row[lo:hi] = -1.0
+
+        # Downweight back-to-back outro/bridge vamps; full weight for choruses separated by a verse
+        dist = np.abs(np.arange(m) - i)
+        vamp_mask = (dist >= min_sep) & (dist < int(1.6 * min_sep))
+        row[vamp_mask] *= 0.65
+
+        total = 0.0
+        for _ in range(max_repeats):
+            j = int(np.argmax(row))
+            val = float(row[j])
+            if val <= 0.35:
+                break
+            total += val
+            # Suppress neighborhood around this peak so we don't recount the same occurrence
+            row[max(0, j - min_sep + 1) : min(m, j + min_sep)] = -1.0
+        scores[i] = total / float(max_repeats)
+    return scores
+
+
+def detect_best_segment(
+    stereo: np.ndarray,
+    sr: int,
+    target_sec: float = 16.0,
+) -> tuple[float, float, int]:
+    """Find the most recognizable, seamlessly loopable chorus aligned to true downbeats.
+
+    Combines beat-synchronous Chroma + MFCC self-similarity, distinct non-overlapping
+    chorus recurrence, Foote checkerboard section-boundary novelty (Verse -> Chorus entrance),
+    true downbeat phase detection, and harmonic loop-wrap closure.
+
+    ponytail: pure librosa/numpy MIR heuristic (no external neural structure weights);
+    known ceiling is free-tempo rubato chansons without steady meter -> override in overrides.json.
+    """
+    total_sec = len(stereo) / sr
+    if total_sec <= target_sec + 3.0:
+        return 0.0, total_sec, 0
+
+    mono_22k = librosa.resample(stereo.mean(axis=1), orig_sr=sr, target_sr=22050)
+    sr_a = 22050
+    hop = 512
+
+    tempo_arr, beat_frames = librosa.beat.beat_track(y=mono_22k, sr=sr_a, hop_length=hop, trim=False)
+    bpm = int(round(float(np.atleast_1d(tempo_arr)[0]))) if len(np.atleast_1d(tempo_arr)) else 0
+    beat_times = librosa.frames_to_time(beat_frames, sr=sr_a, hop_length=hop)
+
+    use_beats = len(beat_times) >= 24 and 45 <= bpm <= 210
+    if use_beats:
+        grid_frames = beat_frames.astype(int)
+        grid_times = beat_times
+    else:
+        grid_times = np.arange(0.0, total_sec, 0.5)
+        grid_frames = librosa.time_to_frames(grid_times, sr=sr_a, hop_length=hop)
+
+    if len(grid_frames) < 16:
+        start = max(0.0, total_sec * 0.25)
+        return start, min(total_sec, start + target_sec), bpm
+
+    chroma = librosa.feature.chroma_cqt(y=mono_22k, sr=sr_a, hop_length=hop)
+    mfcc = librosa.feature.mfcc(y=mono_22k, sr=sr_a, n_mfcc=14, hop_length=hop)[1:]  # drop c0 loudness
+    rms = librosa.feature.rms(y=mono_22k, hop_length=hop)
+    stft_mag = np.abs(librosa.stft(mono_22k, n_fft=2048, hop_length=hop))
+    freqs = librosa.fft_frequencies(sr=sr_a, n_fft=2048)
+    vocal_mask = (freqs >= 300.0) & (freqs <= 3400.0)
+    bass_mask = (freqs >= 35.0) & (freqs <= 200.0)
+    vocal_ratio = (stft_mag[vocal_mask].mean(axis=0) / (stft_mag.mean(axis=0) + 1e-8))[None, :]
+    bass_energy = stft_mag[bass_mask].mean(axis=0)[None, :]
+
+    max_frame = min(chroma.shape[1], mfcc.shape[1], rms.shape[1], vocal_ratio.shape[1], bass_energy.shape[1])
+    valid_mask = grid_frames < max_frame
+    grid_frames = grid_frames[valid_mask]
+    grid_times = grid_times[valid_mask]
+    n = len(grid_frames) - 1
+    if n < 12:
+        start = max(0.0, total_sec * 0.25)
+        return start, min(total_sec, start + target_sec), bpm
+
+    sync_chroma = np.zeros((chroma.shape[0], n), dtype=np.float32)
+    sync_mfcc = np.zeros((mfcc.shape[0], n), dtype=np.float32)
+    sync_rms = np.zeros(n, dtype=np.float32)
+    sync_vocal = np.zeros(n, dtype=np.float32)
+    sync_bass = np.zeros(n, dtype=np.float32)
+    for b in range(n):
+        f0 = int(grid_frames[b])
+        f1 = max(f0 + 1, int(grid_frames[b + 1]))
+        sync_chroma[:, b] = np.median(chroma[:, f0:f1], axis=1)
+        sync_mfcc[:, b] = np.mean(mfcc[:, f0:f1], axis=1)
+        sync_rms[b] = float(np.mean(rms[0, f0:f1]))
+        sync_vocal[b] = float(np.mean(vocal_ratio[0, f0:f1]))
+        sync_bass[b] = float(np.mean(bass_energy[0, f0:f1]))
+
+    unit_starts = grid_times[:n]
+    unit_ends = grid_times[1 : n + 1]
+    avg_unit = float(np.median(unit_ends - unit_starts))
+
+    # Harmonic + timbral self-similarity matrices
+    c_norm = sync_chroma / (np.linalg.norm(sync_chroma, axis=0, keepdims=True) + 1e-8)
+    sim_chroma = c_norm.T @ c_norm
+
+    m_centered = sync_mfcc - np.mean(sync_mfcc, axis=1, keepdims=True)
+    m_norm = m_centered / (np.linalg.norm(m_centered, axis=0, keepdims=True) + 1e-8)
+    sim_mfcc = np.clip(m_norm.T @ m_norm, 0.0, 1.0)
+
+    sim_comb = (0.62 * sim_chroma + 0.38 * sim_mfcc).astype(np.float32)
+
+    # Detect true downbeat phase (beat 1 of each bar) via chord-change novelty + bass/kick accents
+    chord_novelty = np.zeros(n, dtype=np.float32)
+    chord_novelty[1:] = np.clip(1.0 - np.sum(c_norm[:, :-1] * c_norm[:, 1:], axis=0), 0.0, 2.0)
+    downbeat_str = 0.65 * _normalize_01(chord_novelty) + 0.35 * _normalize_01(sync_bass)
+
+    def best_phase(m_beats: int) -> tuple[int, float]:
+        means = [float(np.mean(downbeat_str[p::m_beats])) for p in range(m_beats)]
+        best_p = int(np.argmax(means))
+        others = [v for idx_p, v in enumerate(means) if idx_p != best_p]
+        contrast = means[best_p] / (float(np.mean(others)) + 1e-6)
+        return best_p, contrast
+
+    meter = 4
+    downbeat_phase = 0
+    if use_beats:
+        p4, c4 = best_phase(4)
+        p3, c3 = best_phase(3)
+        if c3 > c4 * 1.15:
+            meter, downbeat_phase = 3, p3
+        else:
+            meter, downbeat_phase = 4, p4
+
+    # Section-boundary novelty + rising-energy transition score (Verse -> Chorus entrance!)
+    half_w = max(4, 2 * meter)
+    sec_nov = _normalize_01(_checkerboard_novelty(sim_comb, half_width=half_w))
+    energy_rise = np.zeros(n, dtype=np.float32)
+    for i in range(half_w, n - half_w):
+        before = float(np.mean(sync_rms[i - half_w : i]))
+        after = float(np.mean(sync_rms[i : i + half_w]))
+        energy_rise[i] = max(0.0, after - before)
+    rise_n = _normalize_01(energy_rise)
+    entrance_score = 0.60 * sec_nov + 0.40 * rise_n
+
+    # Strictly musical phrase lengths (powers of 2 bars: 4, 8, or 16 bars; 8s-18.5s keeps loops tight & punchy!)
+    if use_beats and avg_unit > 0.1:
+        bar_multiples = (4, 8, 16)
+        cand_lengths = [
+            bars * meter
+            for bars in bar_multiples
+            if 7.8 <= bars * meter * avg_unit <= 18.5 and bars * meter < n - meter
+        ]
+        if not cand_lengths:
+            fallback_bars = min(bar_multiples, key=lambda bars: abs(bars * meter * avg_unit - target_sec))
+            cand_lengths = [min(n - 2, fallback_bars * meter)]
+    else:
+        cand_lengths = [max(8, min(n - 2, int(round(target_sec / max(avg_unit, 0.25)))))]
+
+    best_overall_score = -1.0
+    best_range: tuple[float, float] | None = None
+
+    for clip_units in cand_lengths:
+        m = n - clip_units + 1
+        if m <= 1:
+            continue
+
+        # Vectorized diagonal window similarity across combined Chroma+MFCC matrix
+        diag_sum = np.zeros((m, m), dtype=np.float32)
+        for k in range(clip_units):
+            diag_sum += sim_comb[k : k + m, k : k + m]
+        diag_mean = diag_sum / float(clip_units)
+
+        rep_score = _distinct_repeat_score(diag_mean, clip_units, max_repeats=3)
+
+        # Harmonic loop-wrap closure (uses pure chroma so loop wraps cleanly onto beat 1 chord)
+        wrap_score = np.zeros(m, dtype=np.float32)
+        check_len = min(meter, clip_units)
+        for i in range(m):
+            fwd = 0.0
+            bwd = 0.0
+            if i + clip_units + check_len <= n:
+                fwd = float(np.mean([sim_chroma[i + k, i + clip_units + k] for k in range(check_len)]))
+            if i - check_len >= 0:
+                bwd = float(np.mean([sim_chroma[i - check_len + k, i + clip_units - check_len + k] for k in range(check_len)]))
+            wrap_score[i] = max(0.0, max(fwd, 0.85 * bwd))
+
+        cs_rms = np.concatenate([[0.0], np.cumsum(sync_rms)])
+        win_rms = (cs_rms[clip_units : clip_units + m] - cs_rms[:m]) / clip_units
+
+        cs_voc = np.concatenate([[0.0], np.cumsum(sync_vocal)])
+        win_voc = (cs_voc[clip_units : clip_units + m] - cs_voc[:m]) / clip_units
+
+        rep_n = _normalize_01(rep_score)
+        rms_n = _normalize_01(win_rms)
+        voc_n = _normalize_01(win_voc)
+        ent_n = entrance_score[:m]
+
+        # Chorus 1 & Chorus 2 position prior: strongly favor 16%-62%, penalize intro & late bridges/outros
+        rel_pos = unit_starts[:m] / max(total_sec, 1e-6)
+        pos_weight = np.ones(m, dtype=np.float32)
+        pos_weight[rel_pos < 0.12] = 0.20
+        pos_weight[(rel_pos >= 0.16) & (rel_pos <= 0.62)] = 1.22
+        pos_weight[(rel_pos > 0.66) & (rel_pos <= 0.78)] = 0.68
+        pos_weight[rel_pos > 0.78] = 0.25
+
+        # Lock starts strictly onto detected bar downbeat (beat 1)
+        downbeat_mask = np.full(m, 0.65, dtype=np.float32)
+        if use_beats:
+            downbeat_mask[downbeat_phase::meter] = 1.0
+        else:
+            downbeat_mask[:] = 1.0
+
+        est_dur = clip_units * avg_unit
+        dur_pref = math.exp(-(((est_dur - target_sec) / 7.0) ** 2))
+
+        combined = (
+            (0.30 * rep_n + 0.34 * rms_n + 0.16 * ent_n + 0.12 * wrap_score + 0.08 * voc_n)
+            * pos_weight
+            * downbeat_mask
+            * dur_pref
+        )
+        cand_i = int(np.argmax(combined))
+        cand_score = float(combined[cand_i])
+        if cand_score > best_overall_score:
+            best_overall_score = cand_score
+            s_t = float(unit_starts[cand_i])
+            e_t = float(unit_ends[min(n - 1, cand_i + clip_units - 1)])
+            best_range = (s_t, e_t)
+
+    if best_range is None:
+        start = max(0.0, total_sec * 0.25)
+        return round(start, 4), round(min(total_sec, start + target_sec), 4), bpm
+
+    start_sec, end_sec = best_range
+    dur = end_sec - start_sec
+    if dur < 7.5:
+        end_sec = min(total_sec, start_sec + target_sec)
+    elif dur > 20.0:
+        end_sec = start_sec + target_sec
+
+    # Refine exact physical loop period directly on local chorus (fixes 4:3 BPM, 3/4 waltz, accelerando!)
+    start_sec, end_sec, local_bpm = find_exact_local_loop(stereo, sr, start_sec, end_sec - start_sec, target_sec=target_sec)
+    if local_bpm > 0:
+        bpm = local_bpm
+    start_sec, end_sec = refine_loop_boundaries(stereo, sr, start_sec, end_sec)
+    return round(start_sec, 4), round(end_sec, 4), bpm
+
+
+def find_exact_local_loop(
+    stereo: np.ndarray,
+    sr: int,
+    approx_start_sec: float,
+    approx_dur_sec: float,
+    target_sec: float = 13.0,
+) -> tuple[float, float, int]:
+    """Measure the TRUE physical 4-bar / 8-bar loop period T directly from local chorus autocorrelation.
+
+    Finds the shortest fundamental phrase period T_base in [5.8s .. 13.2s] (where BOTH rhythm AND
+    chord harmony repeat strongly) and strictly chooses either T_base (4 bars) or 2 * T_base (8 bars)
+    inside [7.8s .. 17.5s] — eliminating 4:3 BPM errors (Papaoutai), 3/4 waltz errors (La Bohème),
+    accelerando drift (Connemara), and broken 5.5-bar / 6-bar cuts!
+    """
+    total_sec = len(stereo) / sr
+    win_start = max(0.0, approx_start_sec - 2.0)
+    win_end = min(total_sec, approx_start_sec + 26.0)
+    if win_end - win_start < 12.0:
+        return approx_start_sec, min(total_sec, approx_start_sec + approx_dur_sec), 0
+
+    seg = stereo[int(win_start * sr) : int(win_end * sr)].mean(axis=1)
+    sr_a = 22050
+    hop = 256  # 11.6 ms resolution
+    fps = sr_a / float(hop)
+    seg22 = librosa.resample(seg, orig_sr=sr, target_sr=sr_a)
+
+    oenv = librosa.onset.onset_strength(y=seg22, sr=sr_a, hop_length=hop)
+    chroma = librosa.feature.chroma_cqt(y=seg22, sr=sr_a, hop_length=hop)
+    chroma_n = chroma / (np.linalg.norm(chroma, axis=0, keepdims=True) + 1e-8)
+
+    n_f = min(len(oenv), chroma_n.shape[1])
+    oenv = oenv[:n_f]
+    chroma_n = chroma_n[:, :n_f]
+
+    o_z = oenv - float(np.mean(oenv))
+    ac_full = np.correlate(o_z, o_z, mode="full")[n_f - 1 :]
+    ac_norm = ac_full / (float(ac_full[0]) + 1e-8)
+
+    # Compute unbiased onset + chroma repetition score across [5.8s .. 17.6s] (ZERO 14s length bias!)
+    min_lag = int(round(5.8 * fps))
+    max_lag = min(n_f - int(round(2.0 * fps)), int(round(17.6 * fps)))
+    if max_lag <= min_lag + 10:
+        return approx_start_sec, min(total_sec, approx_start_sec + approx_dur_sec), 0
+
+    n_lags = max_lag - min_lag + 1
+    onset_scores = np.zeros(n_lags, dtype=np.float32)
+    chroma_scores = np.zeros(n_lags, dtype=np.float32)
+    for idx, lag in enumerate(range(min_lag, max_lag + 1)):
+        a = o_z[:-lag]
+        b = o_z[lag:]
+        onset_scores[idx] = float(np.dot(a, b)) / (float(np.linalg.norm(a) * np.linalg.norm(b)) + 1e-8)
+        chroma_scores[idx] = float(np.mean(np.sum(chroma_n[:, :-lag] * chroma_n[:, lag:], axis=0)))
+
+    lags_sec = np.arange(min_lag, max_lag + 1) / fps
+    # Normalize both channels across the search range so rhythm AND harmony both must align!
+    o_pos = np.clip(onset_scores, 0.0, 1.0)
+    c_pos = np.clip(chroma_scores, 0.0, 1.0)
+    o_n = o_pos / (float(np.max(o_pos)) + 1e-8)
+    c_n = (c_pos - float(np.percentile(c_pos, 20))) / (float(np.max(c_pos) - np.percentile(c_pos, 20)) + 1e-8)
+    c_n = np.clip(c_n, 0.0, 1.0)
+    # Geometric-weighted score: requires BOTH rhythmic lock AND harmonic chord closure simultaneously!
+    joint = (0.55 * o_n + 0.45 * c_n) * np.sqrt(np.clip(o_n * (0.25 + 0.75 * c_n), 0.0, 1.0))
+
+    # Step 1: find the fundamental 4-bar phrase T_base in [5.8s .. 13.2s]
+    base_mask = lags_sec <= 13.2
+    base_joint = joint[base_mask]
+    # Pick earliest strong peak (>= 88% of global max in [5.8..13.2s]) so we get 4 bars (not 6 bars!)
+    base_max = float(np.max(base_joint))
+    strong_idxs = np.where(base_joint >= 0.88 * base_max)[0]
+    if len(strong_idxs) > 0:
+        # Take the local peak around the earliest strong cluster
+        first_cluster_end = int(strong_idxs[0]) + int(round(0.6 * fps))
+        cluster = strong_idxs[strong_idxs <= first_cluster_end]
+        base_idx = int(cluster[int(np.argmax(base_joint[cluster]))])
+    else:
+        base_idx = int(np.argmax(base_joint))
+    t_base = float(lags_sec[base_idx])
+
+    # Step 2: strictly choose T_base (4 bars) OR 2 * T_base (8 bars) inside [7.8s .. 17.5s]!
+    best_lag_sec = t_base
+    dbl_sec = 2.0 * t_base
+    if t_base < 7.8:
+        # 4-bar phrase is <7.8s (fast tempo like Téléphone 144 BPM or Cabrel 152 BPM) -> MUST use 8 bars!
+        if dbl_sec <= 17.5:
+            dbl_target = int(round(dbl_sec * fps)) - min_lag
+            lo_d = max(0, dbl_target - 5)
+            hi_d = min(n_lags - 1, dbl_target + 5)
+            best_lag_sec = float(lags_sec[lo_d + int(np.argmax(joint[lo_d : hi_d + 1]))])
+        else:
+            best_lag_sec = approx_dur_sec
+    elif dbl_sec <= 17.4:
+        # Both 4-bar (~8-8.7s) and 8-bar (~16-17.4s) fit: upgrade to 8-bar if onset lock remains strong!
+        dbl_target = int(round(dbl_sec * fps)) - min_lag
+        lo_d = max(0, dbl_target - 5)
+        hi_d = min(n_lags - 1, dbl_target + 5)
+        if lo_d <= hi_d:
+            d_idx = lo_d + int(np.argmax(joint[lo_d : hi_d + 1]))
+            if float(onset_scores[d_idx]) >= 0.72 * float(onset_scores[base_idx]) and float(joint[d_idx]) >= 0.75 * float(joint[base_idx]):
+                best_lag_sec = float(lags_sec[d_idx])
+
+    lo_b, hi_b = int(round(0.34 * fps)), min(n_f - 1, int(round(0.95 * fps)))
+    local_bpm = int(round(60.0 * fps / (lo_b + int(np.argmax(ac_norm[lo_b:hi_b]))))) if hi_b > lo_b else 0
+
+    # Keep approx_start_sec strictly on its Chorus Beat-1 downbeat (NEVER drift mid-bar!)
+    best_s_sec = approx_start_sec
+    end_sec = min(total_sec, best_s_sec + best_lag_sec)
+    return best_s_sec, end_sec, local_bpm
+
+
+def refine_loop_boundaries(
+    stereo: np.ndarray,
+    sr: int,
+    start_sec: float,
+    end_sec: float,
+) -> tuple[float, float]:
+    """Sub-millisecond (1 ms) rhythmic envelope phase-lock so loop wrap has zero tempo stumble."""
+    total_sec = len(stereo) / sr
+    if total_sec < 8.0 or end_sec - start_sec < 6.0:
+        return start_sec, end_sec
+
+    mono = stereo.mean(axis=1)
+    hop = max(1, int(round(sr * 0.001)))  # 1 ms resolution (44 samples @ 44.1 kHz)
+    n_frames = len(mono) // hop
+    if n_frames < 1000:
+        return start_sec, end_sec
+
+    rms_1ms = np.sqrt(np.mean(mono[: n_frames * hop].reshape(n_frames, hop) ** 2, axis=1) + 1e-12)
+    pos_flux = np.maximum(0.0, np.diff(rms_1ms, prepend=rms_1ms[0]))
+    env = 0.45 * _normalize_01(rms_1ms) + 0.55 * _normalize_01(pos_flux)
+
+    # 1. Snap start_sec right to the foot (-3 ms) of beat 1 attack within +-25 ms
+    s_idx = int(round(start_sec * sr / hop))
+    win_s = 25  # +-25 ms
+    lo_s = max(3, s_idx - win_s)
+    hi_s = min(n_frames - 3, s_idx + win_s)
+    local_flux = pos_flux[lo_s:hi_s]
+    med = float(np.median(local_flux)) + 1e-8
+    pk_rel = int(np.argmax(local_flux))
+    if float(local_flux[pk_rel]) > 2.0 * med:
+        snapped_s = max(0, lo_s + pk_rel - 3)
+        start_sec = snapped_s * hop / sr
+
+    # 2. Phase-lock end_sec to +-1 ms over +-80 ms search window via 800 ms envelope correlation
+    s_idx = int(round(start_sec * sr / hop))
+    e_idx = int(round(end_sec * sr / hop))
+    pre_f, post_f = 150, 650  # 150 ms before .. 650 ms after boundary
+    max_shift = 80            # +-80 ms search window
+
+    if s_idx - pre_f >= 0 and s_idx + post_f <= n_frames and e_idx - pre_f - max_shift >= 0 and e_idx + post_f + max_shift <= n_frames:
+        tpl = env[s_idx - pre_f : s_idx + post_f]
+        tpl_z = tpl - float(np.mean(tpl))
+        tpl_norm = float(np.linalg.norm(tpl_z)) + 1e-8
+
+        best_score = -1e9
+        best_shift = 0
+        for d in range(-max_shift, max_shift + 1):
+            cand = env[e_idx + d - pre_f : e_idx + d + post_f]
+            cand_z = cand - float(np.mean(cand))
+            corr = float(np.dot(tpl_z, cand_z)) / (tpl_norm * (float(np.linalg.norm(cand_z)) + 1e-8))
+            score = corr - 0.08 * ((d / float(max_shift)) ** 2)
+            if score > best_score:
+                best_score = score
+                best_shift = d
+
+        if best_score > 0.20:
+            end_sec = min(total_sec, (e_idx + best_shift) * hop / sr)
+
+    return start_sec, end_sec
+
+
+def wrap_loop_margins(loop: np.ndarray, sr: int, margin_sec: float = LOOP_MARGIN_SEC) -> tuple[np.ndarray, float]:
+    """Pad cyclic margins [loop[-m:], loop, loop[:m]] so AAC priming & MDCT edge effects never touch loop points."""
+    m = min(len(loop) // 4, int(round(sr * margin_sec)))
+    if m < 1024:
+        return loop, 0.0
+    wrapped = np.concatenate([loop[-m:], loop, loop[:m]], axis=0)
+    return wrapped, round(m / float(sr), 6)
+
+
+def align_loop_to_vocal_phrases(
+    vocals_wide: np.ndarray,
+    sr: int,
+    rel_start_sec: float,
+    loop_dur_sec: float,
+    max_back_sec: float = PICKUP_SEARCH_SEC,
+) -> float:
+    """Shift BOTH loop endpoints backwards slightly (<= 0, pickup/anacrusis ONLY) when Beat 1
+    chops loudly through an active vocal syllable and a clean silent breath sits right before it.
+
+    NEVER shifts forward (> 0), so Beat 1's kick/chord entrance is NEVER chopped off!
+    Because (end - start) stays bit-identical to the exact autocorrelation loop period T,
+    the instrumental groove stays 100% locked while pickup lyrics (e.g. La Grenade) don't get cut.
+    """
+    mono = vocals_wide.mean(axis=1) if vocals_wide.ndim == 2 else vocals_wide
+    hop = max(1, int(round(sr * 0.020)))  # 20 ms frames
+    n_frames = len(mono) // hop
+    if n_frames < 50:
+        return 0.0
+
+    rms = np.sqrt(np.mean(mono[: n_frames * hop].reshape(n_frames, hop) ** 2, axis=1) + 1e-12)
+    ref_level = float(np.percentile(rms, 90))
+    if ref_level < 0.015:
+        return 0.0
+
+    norm_rms = np.clip(rms / ref_level, 0.0, 2.0)
+
+    win = 4  # +-80 ms
+    boundary_e = np.zeros(n_frames, dtype=np.float32)
+    for i in range(n_frames):
+        seg = norm_rms[max(0, i - win) : min(n_frames, i + win + 1)]
+        boundary_e[i] = float(0.55 * np.mean(seg) + 0.45 * np.max(seg))
+
+    s0 = int(round(rel_start_sec * sr / hop))
+    L = int(round(loop_dur_sec * sr / hop))
+    if s0 < 0 or s0 + L >= n_frames:
+        return 0.0
+
+    orig_cut = max(float(boundary_e[s0]), float(boundary_e[s0 + L]))
+    orig_sum = float(boundary_e[s0]) + 1.25 * float(boundary_e[s0 + L])
+    # Only intervene when Beat 1 / end genuinely slices right through loud singing!
+    if orig_cut < 0.78:
+        return 0.0
+
+    min_s = max(int(round(0.25 * sr / hop)), s0 - int(round(max_back_sec * sr / hop)))
+    if min_s >= s0:
+        return 0.0
+
+    best_cost = orig_sum
+    best_raw = orig_sum
+    best_s = s0
+    for s in range(s0, min_s - 1, -1):
+        e = s + L
+        raw_sum = float(boundary_e[s]) + 1.25 * float(boundary_e[e])
+        # Tiny proximity tie-breaker prefers the smallest pickup shift closest to Beat 1
+        shift_sec = (s0 - s) * hop / sr
+        cost = raw_sum + 0.04 * shift_sec
+        if cost < best_cost:
+            best_cost = cost
+            best_raw = raw_sum
+            best_s = s
+
+    # Require a decisive improvement (>= 42% cut-energy reduction) so we never move off Beat 1 for tiny gains
+    if best_s == s0 or (orig_sum - best_raw) < 0.42 * orig_sum:
+        return 0.0
+
+    return round((best_s - s0) * hop / sr, 4)
+
+
+def make_seamless_loop(
+    padded_audio: np.ndarray,
+    trim_left: int,
+    exact_len: int,
+    sr: int,
+    xfade_ms: float = 40.0,
+) -> tuple[np.ndarray, bool]:
+    """Weld loop tail seamlessly into pre-head via constant-power crossfade.
+
+    Blends the last xfade_ms of the loop with the xfade_ms immediately BEFORE start_sec:
+      - Beat 1 at sample 0 stays 100% crisp and untouched on first playback.
+      - Sample -1 -> Sample 0 becomes literally audio[start-1] -> audio[start] (zero click, zero volume dip).
+    """
+    end = trim_left + exact_len
+    if end > len(padded_audio):
+        padded_audio = np.pad(padded_audio, ((0, end - len(padded_audio)), (0, 0)))
+    loop = padded_audio[trim_left:end].astype(np.float32, copy=True)
+
+    xf = min(trim_left, exact_len // 12, int(round(sr * xfade_ms / 1000.0)))
+    if xf < 16:
+        return loop, False
+
+    pre_head = padded_audio[trim_left - xf : trim_left].astype(np.float32)
+    t = np.linspace(0.0, math.pi / 2.0, xf, dtype=np.float32)[:, None]
+    loop[-xf:] = loop[-xf:] * np.cos(t) + pre_head * np.sin(t)
+    return loop, True
+
+
+def map_stem_name(filename: str) -> str | None:
+    low = filename.lower()
+    for stem in ("vocals", "instrumental", "drums", "bass", "guitar", "piano", "other"):
+        if f"({stem})" in low or f"_{stem}." in low or low.startswith(f"{stem}."):
+            return stem
+    return None
+
+
+def analyze_stem(stem: np.ndarray, full_rms: float, sr: int) -> dict[str, float]:
+    rms = float(np.sqrt(np.mean(stem**2)) + 1e-9)
+    rel_db = 20.0 * math.log10(rms / max(full_rms, 1e-9))
+
+    win = max(1, int(sr * 0.25))
+    n_wins = max(1, len(stem) // win)
+    trimmed = stem[: n_wins * win].reshape(n_wins, win, -1)
+    win_rms = np.sqrt(np.mean(trimmed**2, axis=(1, 2)) + 1e-12)
+    floor = max(full_rms * (10.0 ** (-32.0 / 20.0)), 10.0 ** (-48.0 / 20.0))
+    active_frac = float(np.mean(win_rms >= floor))
+    return {"rms": rms, "rel_db": round(rel_db, 2), "active_frac": round(active_frac, 3)}
+
+
+def select_and_order_stems(
+    stems: dict[str, np.ndarray],
+    full_clip: np.ndarray,
+    sr: int,
+    custom_order: list[str] | None = None,
+    clean_inst: np.ndarray | None = None,
+) -> tuple[list[str], dict[str, dict[str, float]]]:
+    """Keep only prominent, cleanly separated instruments and order progressively.
+
+    When clean_inst is provided (2-stage separation), `other` is evaluated as the EXACT
+    mathematical residual `clean_inst - sum(kept_dedicated_stems)` so zero frequencies are
+    ever shredded or dropped.
+    """
+    full_rms = float(np.sqrt(np.mean(full_clip**2)) + 1e-9)
+    stats = {name: analyze_stem(arr, full_rms, sr) for name, arr in stems.items()}
+
+    if custom_order:
+        valid = [s for s in custom_order if s in stems]
+        if valid:
+            return valid, stats
+
+    dedicated_active: list[str] = []
+    for name in ("drums", "bass", "guitar", "piano"):
+        if name not in stems:
+            continue
+        st = stats[name]
+        th = STEM_THRESHOLDS[name]
+        # Strong acoustic instrument (e.g. piano chords >= -14 dB) needs less continuous duty cycle than quiet bleed
+        strong_acoustic = name in ("guitar", "piano") and st["rel_db"] >= -14.0 and st["active_frac"] >= 0.55
+        if strong_acoustic or (st["rel_db"] >= th["rel_db"] and st["active_frac"] >= th["active_frac"]):
+            dedicated_active.append(name)
+
+    # For synth-heavy 4-step songs (e.g. Envole-moi) where guitar & piano are individually ~-20 dB
+    # but together form a real clean accompaniment layer (>= -18.5 dB, active >= 0.80), merge them cleanly!
+    if "guitar" not in dedicated_active and "piano" not in dedicated_active and "guitar" in stems and "piano" in stems:
+        kg_arr = stems["guitar"].astype(np.float32) + stems["piano"].astype(np.float32)
+        kg_stats = analyze_stem(kg_arr, full_rms, sr)
+        if kg_stats["rel_db"] >= -18.5 and kg_stats["active_frac"] >= 0.80:
+            stats["keys_guitar"] = kg_stats
+            dedicated_active.append("keys_guitar")
+
+    # Evaluate residual `other` = clean_inst - sum(dedicated_active) if 2-stage instrumental is available
+    active = list(dedicated_active)
+    if clean_inst is not None:
+        rem = clean_inst.astype(np.float64)
+        for name in dedicated_active:
+            if name == "keys_guitar":
+                rem -= stems["guitar"].astype(np.float64) + stems["piano"].astype(np.float64)
+            else:
+                rem -= stems[name].astype(np.float64)
+        rem_stats = analyze_stem(rem.astype(np.float32), full_rms, sr)
+        stats["other"] = rem_stats
+        th_o = STEM_THRESHOLDS["other"]
+        if rem_stats["rel_db"] >= th_o["rel_db"] and rem_stats["active_frac"] >= th_o["active_frac"]:
+            active.append("other")
+    elif "other" in stems:
+        st_o = stats["other"]
+        th_o = STEM_THRESHOLDS["other"]
+        if st_o["rel_db"] >= th_o["rel_db"] and st_o["active_frac"] >= th_o["active_frac"]:
+            active.append("other")
+
+    if "vocals" in stems:
+        st_v = stats["vocals"]
+        th_v = STEM_THRESHOLDS["vocals"]
+        if st_v["rel_db"] >= th_v["rel_db"] and st_v["active_frac"] >= th_v["active_frac"]:
+            active.append("vocals")
+
+    # Guarantee at least 1 instrumental bed + vocals (2 playable steps minimum)
+    inst_active = [s for s in active if s != "vocals"]
+    if not inst_active:
+        best_inst = max(
+            (k for k in stems if k != "vocals"),
+            key=lambda k: stats[k]["rms"],
+            default=None,
+        )
+        if best_inst:
+            active.append(best_inst)
+    if "vocals" in stems and "vocals" not in active and len(active) < 2:
+        active.append("vocals")
+
+    # Cap at MAX_STEPS (5 = Bandle sweet spot): if >5 stems qualify, drop the weakest melodic stem
+    # (guitar/piano) so it folds seamlessly into `other` = clean_inst - sum(kept).
+    while len(active) > MAX_STEPS:
+        droppable = [s for s in ("guitar", "piano", "keys_guitar") if s in active]
+        if not droppable:
+            break
+        weakest = min(droppable, key=lambda s: stats[s]["rms"])
+        active.remove(weakest)
+        if clean_inst is not None and "other" in active:
+            rem = clean_inst.astype(np.float64)
+            for name in active:
+                if name in ("other", "vocals"):
+                    continue
+                if name == "keys_guitar":
+                    rem -= stems["guitar"].astype(np.float64) + stems["piano"].astype(np.float64)
+                else:
+                    rem -= stems[name].astype(np.float64)
+            stats["other"] = analyze_stem(rem.astype(np.float32), full_rms, sr)
+
+    # Smart progressive reveal order: drums -> bass -> harmonic layers (quietest to dominant lead) -> vocals
+    ordered: list[str] = []
+    for early in ("drums", "bass"):
+        if early in active:
+            ordered.append(early)
+
+    harmonic = [s for s in ("keys_guitar", "other", "guitar", "piano") if s in active]
+    harmonic.sort(key=lambda s: stats[s]["rms"])
+    ordered.extend(harmonic)
+
+    if "vocals" in active:
+        ordered.append("vocals")
+
+    return ordered, stats
+
+
+def apply_fades(audio: np.ndarray, sr: int, fade_in_ms: float = 8.0, fade_out_ms: float = 12.0) -> np.ndarray:
+    """Micro zero-click loop splice fades (no audible volume dip across the loop boundary)."""
+    out = audio.astype(np.float32, copy=True)
+    n = len(out)
+    fi = min(n // 8, int(sr * fade_in_ms / 1000.0))
+    fo = min(n // 8, int(sr * fade_out_ms / 1000.0))
+    if fi > 1:
+        ramp = np.linspace(0.0, 1.0, fi, dtype=np.float32)[:, None]
+        out[:fi] *= ramp
+    if fo > 1:
+        ramp = np.linspace(1.0, 0.0, fo, dtype=np.float32)[:, None]
+        out[-fo:] *= ramp
+    return out
+
+
+def soft_limit(audio: np.ndarray, knee: float = 0.78, ceiling: float = 0.90) -> np.ndarray:
+    """Sample-exact transparent soft limiter (preserves exact loop length without clipping)."""
+    out = audio.astype(np.float32, copy=True)
+    mag = np.abs(out)
+    over = mag > knee
+    if np.any(over):
+        out[over] = np.sign(out[over]) * (
+            knee + (ceiling - knee) * np.tanh((mag[over] - knee) / (ceiling - knee))
+        )
+    return out
+
+
+def assess_source_quality(stereo: np.ndarray, sr: int) -> str | None:
+    """Detect severely low-pass filtered / muffled source rips (e.g. 8 kHz brickwall YouTube rips)."""
+    n = len(stereo)
+    # Sample up to 20s from the middle of the track for speed
+    mid_start = max(0, n // 2 - sr * 10)
+    seg = stereo[mid_start : min(n, mid_start + sr * 20)].mean(axis=1)
+    if len(seg) < sr:
+        return None
+    spec = np.abs(np.fft.rfft(seg)) ** 2
+    freqs = np.fft.rfftfreq(len(seg), 1.0 / sr)
+    mid_pow = float(np.mean(spec[(freqs >= 500.0) & (freqs < 4000.0)]) + 1e-12)
+    hf_pow = float(np.mean(spec[(freqs >= 8000.0) & (freqs < 12000.0)]) + 1e-12)
+    hf_db = 10.0 * math.log10(hf_pow / mid_pow)
+    if hf_db < -42.0:
+        return f"Source très sourde (coupure <8 kHz, {hf_db:.0f} dB) — à retélécharger en meilleure qualité"
+    return None
+
+
+def export_car_m4a(
+    audio: np.ndarray,
+    sr: int,
+    dst_m4a: Path,
+    tmp_dir: Path,
+    target_lufs: float = -14.0,
+    max_boost_db: float = 6.5,
+    seam_welded: bool = False,
+) -> None:
+    """Sample-exact EBU R128 loudness gain + soft limit + optional fades + stripped AAC encode.
+
+    Avoids FFmpeg dynamic loudnorm filter because it pads clips to 100ms boundaries,
+    which breaks seamless musical looping and desyncs cumulative steps.
+    """
+    raw_wav = tmp_dir / f"{dst_m4a.stem}_raw.wav"
+    sf.write(str(raw_wav), audio.astype(np.float32), sr, subtype="FLOAT")
+
+    probe_cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-i", str(raw_wav),
+        "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9:print_format=json",
+        "-f", "null", "-",
+    ]
+    probe = subprocess.run(probe_cmd, capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", probe.stderr, re.S)
+
+    gain_db = 0.0
+    if m:
+        try:
+            in_i = float(json.loads(m.group(0))["input_i"])
+            if math.isfinite(in_i) and in_i > -70.0:
+                effective_target = min(target_lufs, in_i + max_boost_db)
+                gain_db = effective_target - in_i
+        except (ValueError, KeyError):
+            pass
+
+    gained = audio.astype(np.float32) * float(10.0 ** (gain_db / 20.0))
+    limited = soft_limit(gained)
+    # Never fade to zero when seam_welded=True: sample -1 already connects seamlessly to sample 0!
+    final = limited if seam_welded else apply_fades(limited, sr)
+
+    tmp_wav = tmp_dir / f"{dst_m4a.stem}.wav"
+    sf.write(str(tmp_wav), final, sr, subtype="FLOAT")
+
+    dst_m4a.parent.mkdir(parents=True, exist_ok=True)
+    run_ffmpeg([
+        "-i", str(tmp_wav),
+        "-map_metadata", "-1",
+        "-fflags", "+bitexact",
+        "-c:a", "aac",
+        "-b:a", "160k",
+        "-movflags", "+faststart",
+        str(dst_m4a),
+    ])
+
+
+def make_ai_separator(
+    model_name: str,
+    model_dir: Path,
+    vocal_model_name: str | None = DEFAULT_VOCAL_MODEL,
+) -> tuple[
+    Callable[[Path, Path], dict[str, np.ndarray]] | None,
+    Callable[[Path, Path], dict[str, np.ndarray]],
+]:
+    """Load 2-stage studio GPU models once in VRAM and return (vocal_sep_fn, inst_sep_fn).
+
+    Exposing Stage 1 separately lets process_track align loop boundaries to natural vocal breaths
+    BEFORE cropping and running Stage 2 (BS-RoFormer-SW) on the vocal-free instrumental.
+    """
+    import logging
+    from audio_separator.separator import Separator
+
+    model_dir.mkdir(parents=True, exist_ok=True)
+    scratch_dir = model_dir / "_scratch"
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+
+    mdxc_hq = {
+        "segment_size": 256,
+        "override_model_segment_size": False,
+        "batch_size": 2,
+        "overlap": 4,
+        "pitch_shift": 0,
+    }
+
+    vocal_sep = None
+    if vocal_model_name:
+        vocal_sep = Separator(
+            log_level=logging.WARNING,
+            model_file_dir=str(model_dir),
+            output_dir=str(scratch_dir),
+            output_format="WAV",
+            normalization_threshold=0.98,
+            use_autocast=False,
+            mdxc_params=mdxc_hq,
+        )
+        vocal_sep.load_model(model_filename=vocal_model_name)
+
+    inst_sep = Separator(
+        log_level=logging.WARNING,
+        model_file_dir=str(model_dir),
+        output_dir=str(scratch_dir),
+        output_format="WAV",
+        normalization_threshold=0.98,
+        use_autocast=False,
+        mdxc_params=mdxc_hq,
+    )
+    inst_sep.load_model(model_filename=model_name)
+
+    def _run_and_read(sep_obj: Any, wav_path: Path) -> dict[str, np.ndarray]:
+        out_files = sep_obj.separate(str(wav_path))
+        stems: dict[str, np.ndarray] = {}
+        try:
+            for f in out_files:
+                fp = Path(f)
+                if not fp.is_absolute():
+                    fp = scratch_dir / fp
+                name = map_stem_name(fp.name)
+                if name:
+                    arr, _ = sf.read(str(fp), dtype="float32", always_2d=True)
+                    stems[name] = arr
+        finally:
+            for f in out_files:
+                fp = Path(f)
+                if not fp.is_absolute():
+                    fp = scratch_dir / fp
+                fp.unlink(missing_ok=True)
+        return stems
+
+    vocal_fn = (lambda wav_p, _wd: _run_and_read(vocal_sep, wav_p)) if vocal_sep is not None else None
+    inst_fn = lambda wav_p, _wd: _run_and_read(inst_sep, wav_p)
+    return vocal_fn, inst_fn
+
+
+def process_track(
+    src_path: Path,
+    out_data_dir: Path,
+    separate_fn: Callable[[Path, Path], dict[str, np.ndarray]],
+    model_name: str,
+    clip_sec: float = 14.0,
+    override: dict[str, Any] | None = None,
+    force: bool = False,
+    year_cache_path: Path | None = None,
+    enable_year_lookup: bool = True,
+    vocal_separate_fn: Callable[[Path, Path], dict[str, np.ndarray]] | None = None,
+) -> dict[str, Any] | None:
+    """Process a single source track into cumulative m4a steps and return its catalog entry."""
+    override = override or {}
+    if override.get("exclude"):
+        return None
+
+    track_id = file_fingerprint(src_path)
+    track_dir = out_data_dir / "tracks" / track_id
+    meta_path = track_dir / "meta.json"
+
+    cache_payload = json.dumps(
+        {"v": PIPELINE_VERSION, "id": track_id, "model": model_name, "clip_sec": clip_sec, "override": override},
+        sort_keys=True,
+    )
+    cache_key = hashlib.sha256(cache_payload.encode()).hexdigest()[:16]
+
+    if not force and meta_path.exists():
+        try:
+            existing = json.loads(meta_path.read_text(encoding="utf-8"))
+            if existing.get("cache_key") == cache_key:
+                entry = existing["entry"]
+                needed = [s["file"] for s in entry["steps"]] + [entry["reveal"]]
+                if all((out_data_dir / rel).exists() for rel in needed):
+                    changed = False
+                    if entry.get("artist") == "Inconnu":
+                        fresh_meta = extract_metadata(src_path)
+                        if fresh_meta["artist"] != "Inconnu":
+                            entry["artist"] = fresh_meta["artist"]
+                            entry["title"] = fresh_meta["title"]
+                            changed = True
+                    if enable_year_lookup and "year" not in override:
+                        enr = lookup_itunes_metadata(entry["artist"], entry["title"], year_cache_path)
+                        if entry.get("artist") == "Inconnu" and enr.get("artist"):
+                            entry["artist"] = enr["artist"]
+                            if enr.get("title"):
+                                entry["title"] = enr["title"]
+                            changed = True
+                        if enr.get("year") is not None:
+                            best_yr = min(entry["year"], enr["year"]) if entry.get("year") else enr["year"]
+                            if best_yr != entry.get("year"):
+                                entry["year"] = best_yr
+                                entry["decade"] = f"{(best_yr // 10) * 10}s"
+                                changed = True
+                    if changed:
+                        meta_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return entry
+        except Exception:
+            pass
+
+    meta = extract_metadata(src_path)
+    for k in ("artist", "title", "year"):
+        if k in override and override[k] is not None:
+            meta[k] = override[k]
+    if enable_year_lookup and "year" not in override:
+        enr = lookup_itunes_metadata(meta["artist"], meta["title"], year_cache_path)
+        if meta.get("artist") == "Inconnu" and enr.get("artist"):
+            meta["artist"] = enr["artist"]
+            if enr.get("title"):
+                meta["title"] = enr["title"]
+        if enr.get("year") is not None:
+            # Take earliest year so 2022 Remaster ID3 tags don't mask a 1980 original release
+            meta["year"] = min(meta["year"], enr["year"]) if meta.get("year") else enr["year"]
+    meta["decade"] = f"{(int(meta['year']) // 10) * 10}s" if meta.get("year") else None
+
+    with tempfile.TemporaryDirectory(prefix="bandle_") as td:
+        tmp_dir = Path(td)
+        full_wav = tmp_dir / "source.wav"
+        stereo, sr = decode_to_wav(src_path, full_wav, sr=SAMPLE_RATE)
+        quality_warning = assess_source_quality(stereo, sr)
+        total_samples = len(stereo)
+        total_sec = total_samples / sr
+
+        manual_window = "start_sec" in override
+        if manual_window:
+            start_sec = max(0.0, min(float(override["start_sec"]), max(0.0, total_sec - 5.0)))
+            dur_ov = float(override.get("duration_sec", clip_sec))
+            end_sec = min(total_sec, start_sec + dur_ov)
+            bpm = 0
+        else:
+            start_sec, end_sec, bpm = detect_best_segment(stereo, sr, target_sec=clip_sec)
+
+        loop_dur = end_sec - start_sec
+        clean_inst_padded: np.ndarray | None = None
+        stage1_vocals_padded: np.ndarray | None = None
+        stems_dir = tmp_dir / "stems"
+        stems_dir.mkdir()
+
+        def _fit_stereo(arr: np.ndarray, target_len: int) -> np.ndarray:
+            if arr.ndim == 1:
+                arr = np.stack([arr, arr], axis=1)
+            elif arr.shape[1] == 1:
+                arr = np.repeat(arr, 2, axis=1)
+            if len(arr) < target_len:
+                return np.pad(arr, ((0, target_len - len(arr)), (0, 0)))
+            return arr[:target_len]
+
+        if vocal_separate_fn is not None:
+            # Stage 1 with small extra pre-margin (PAD_SEC + PICKUP_SEARCH_SEC) so we can pull
+            # start/end back into a clean pickup breath ONLY when Beat 1 loudly slices a vocal word.
+            pre_pad = PAD_SEC if manual_window else (PAD_SEC + PICKUP_SEARCH_SEC + 0.25)
+            wide_start = max(0.0, start_sec - pre_pad)
+            wide_end = min(total_sec, end_sec + PAD_SEC)
+            wide_clip = stereo[int(round(wide_start * sr)) : int(round(wide_end * sr))]
+            wide_wav = tmp_dir / "wide.wav"
+            sf.write(str(wide_wav), wide_clip, sr, subtype="FLOAT")
+
+            v_out = vocal_separate_fn(wide_wav, stems_dir)
+            if "vocals" in v_out and "instrumental" in v_out:
+                voc_wide = _fit_stereo(v_out["vocals"], len(wide_clip))
+                inst_wide = _fit_stereo(v_out["instrumental"], len(wide_clip))
+
+                if not manual_window:
+                    shift = align_loop_to_vocal_phrases(voc_wide, sr, start_sec - wide_start, loop_dur)
+                    if shift < -0.01:
+                        cand_s = max(wide_start + 0.5, start_sec + shift)
+                        start_sec = round(cand_s, 4)
+                        end_sec = round(cand_s + loop_dur, 4)
+
+                pad_start = max(wide_start, start_sec - PAD_SEC)
+                pad_end = min(wide_end, end_sec + PAD_SEC)
+                rel_p0 = int(round((pad_start - wide_start) * sr))
+                rel_p1 = min(len(wide_clip), int(round((pad_end - wide_start) * sr)))
+                padded_clip = wide_clip[rel_p0:rel_p1]
+                clean_inst_padded = inst_wide[rel_p0:rel_p1]
+                stage1_vocals_padded = voc_wide[rel_p0:rel_p1]
+
+                inst_wav = tmp_dir / "clean_inst.wav"
+                sf.write(str(inst_wav), clean_inst_padded, sr, subtype="FLOAT")
+                raw_stems = separate_fn(inst_wav, stems_dir)
+                raw_stems["vocals"] = stage1_vocals_padded
+            else:
+                pad_start = max(0.0, start_sec - PAD_SEC)
+                pad_end = min(total_sec, end_sec + PAD_SEC)
+                padded_clip = stereo[int(round(pad_start * sr)) : int(round(pad_end * sr))]
+                padded_wav = tmp_dir / "padded.wav"
+                sf.write(str(padded_wav), padded_clip, sr, subtype="FLOAT")
+                raw_stems = separate_fn(padded_wav, stems_dir)
+        else:
+            pad_start = max(0.0, start_sec - PAD_SEC)
+            pad_end = min(total_sec, end_sec + PAD_SEC)
+            padded_clip = stereo[int(round(pad_start * sr)) : int(round(pad_end * sr))]
+            padded_wav = tmp_dir / "padded.wav"
+            sf.write(str(padded_wav), padded_clip, sr, subtype="FLOAT")
+            raw_stems = separate_fn(padded_wav, stems_dir)
+
+        trim_left = int(round((start_sec - pad_start) * sr))
+        clip_len = max(1, int(round((end_sec - start_sec) * sr)))
+        trim_right = min(len(padded_clip), trim_left + clip_len)
+        exact_len = trim_right - trim_left
+        orig_clip = padded_clip[trim_left:trim_right]
+
+        padded_len = len(padded_clip)
+        clean_inst_trimmed = (
+            clean_inst_padded[trim_left : trim_left + exact_len]
+            if clean_inst_padded is not None
+            else None
+        )
+
+        padded_stems: dict[str, np.ndarray] = {}
+        trimmed_stems: dict[str, np.ndarray] = {}
+        for name, arr in raw_stems.items():
+            fitted = _fit_stereo(arr, padded_len)
+            padded_stems[name] = fitted
+            trimmed_stems[name] = fitted[trim_left : trim_left + exact_len]
+
+        ordered, stem_stats = select_and_order_stems(
+            trimmed_stems,
+            orig_clip,
+            sr,
+            custom_order=override.get("order"),
+            clean_inst=clean_inst_trimmed,
+        )
+
+        if "keys_guitar" in ordered and "guitar" in padded_stems and "piano" in padded_stems:
+            padded_stems["keys_guitar"] = (
+                padded_stems["guitar"].astype(np.float64) + padded_stems["piano"].astype(np.float64)
+            ).astype(np.float32)
+
+        # In 2-stage mode, redefine `other` as exact residual (clean_inst - sum(kept dedicated insts))
+        if clean_inst_padded is not None and not override.get("order"):
+            kept_dedicated = [s for s in ordered if s not in ("other", "vocals")]
+            if "other" in ordered:
+                rem_padded = clean_inst_padded.astype(np.float64)
+                for s in kept_dedicated:
+                    rem_padded -= padded_stems[s].astype(np.float64)
+                padded_stems["other"] = rem_padded.astype(np.float32)
+
+        # Clean old outputs for this track ID before writing fresh steps
+        if track_dir.exists():
+            shutil.rmtree(track_dir)
+        track_dir.mkdir(parents=True, exist_ok=True)
+
+        orig_loop, orig_welded = make_seamless_loop(padded_clip, trim_left, exact_len, sr)
+        inst_loop, inst_welded = (
+            make_seamless_loop(clean_inst_padded, trim_left, exact_len, sr)
+            if clean_inst_padded is not None
+            else (None, False)
+        )
+
+        # Wrap cyclic 0.25s margins around each welded loop so AAC priming & MDCT edges never corrupt loop points!
+        orig_export, loop_margin = wrap_loop_margins(orig_loop, sr) if orig_welded else (orig_loop, 0.0)
+        inst_export = wrap_loop_margins(inst_loop, sr)[0] if (inst_loop is not None and inst_welded) else inst_loop
+
+        # Identify the last instrumental step before vocals -> in 2-stage mode it becomes exact clean_inst!
+        last_inst_idx = max(
+            (i for i, name in enumerate(ordered) if name != "vocals"),
+            default=-1,
+        )
+
+        steps_meta: list[dict[str, str]] = []
+        acc_padded = np.zeros_like(padded_clip, dtype=np.float64)
+        for idx, stem_name in enumerate(ordered, start=1):
+            acc_padded += padded_stems[stem_name].astype(np.float64)
+            rel_file = f"tracks/{track_id}/step_{idx}.m4a"
+            is_full_final = (
+                not override.get("order")
+                and idx == len(ordered)
+                and "vocals" in ordered
+            )
+            is_full_inst = (
+                not override.get("order")
+                and inst_export is not None
+                and (idx - 1) == last_inst_idx
+            )
+            if is_full_final:
+                step_audio, welded = orig_export, orig_welded
+            elif is_full_inst:
+                step_audio, welded = inst_export, inst_welded
+            else:
+                raw_step_loop, welded = make_seamless_loop(acc_padded, trim_left, exact_len, sr)
+                step_audio = wrap_loop_margins(raw_step_loop, sr)[0] if welded else raw_step_loop
+            export_car_m4a(step_audio, sr, out_data_dir / rel_file, tmp_dir, seam_welded=welded)
+            steps_meta.append({
+                "instrument": stem_name,
+                "label": STEM_LABELS.get(stem_name, stem_name),
+                "file": rel_file,
+            })
+
+        reveal_rel = f"tracks/{track_id}/reveal.m4a"
+        export_car_m4a(orig_export, sr, out_data_dir / reveal_rel, tmp_dir, seam_welded=orig_welded)
+
+        entry = {
+            "id": track_id,
+            "rev": cache_key,
+            "artist": meta["artist"],
+            "title": meta["title"],
+            "year": meta["year"],
+            "decade": meta["decade"],
+            "bpm": bpm,
+            "duration": round(exact_len / sr, 6),
+            "loop_start": loop_margin,
+            "file_duration": round(len(orig_export) / sr, 6),
+            "start_sec": round(start_sec, 4),
+            "steps": steps_meta,
+            "reveal": reveal_rel,
+            "quality_warning": quality_warning,
+        }
+        meta_path.write_text(
+            json.dumps({"cache_key": cache_key, "entry": entry, "stem_stats": stem_stats}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        return entry
+
+
+def write_catalog(out_data_dir: Path, entries: list[dict[str, Any]]) -> Path:
+    catalog = {
+        "version": PIPELINE_VERSION,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "count": len(entries),
+        "tracks": entries,
+    }
+    cat_path = out_data_dir / "catalog.json"
+    cat_path.parent.mkdir(parents=True, exist_ok=True)
+    cat_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cat_path
+
+
+def find_audio_files(input_dir: Path) -> list[Path]:
+    return sorted(
+        p for p in input_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bandle FR — Pipeline audio IA hors-ligne")
+    parser.add_argument("input_dir", type=Path, help="Dossier contenant les morceaux sources")
+    parser.add_argument("--out", type=Path, default=Path("web/data"), help="Dossier de sortie (catalog.json + tracks/)")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help=f"Modèle audio-separator (défaut: {DEFAULT_MODEL})")
+    parser.add_argument("--models-dir", type=Path, default=Path(".models"), help="Cache local des modèles IA")
+    parser.add_argument("--overrides", type=Path, default=Path("overrides.json"), help="Fichier JSON de recalages manuels")
+    parser.add_argument("--clip-sec", type=float, default=14.0, help="Durée cible des extraits en secondes (défaut: 14)")
+    parser.add_argument("--limit", type=int, default=0, help="Limiter au N premiers morceaux (0 = tous)")
+    parser.add_argument("--force", action="store_true", help="Recalculer même si déjà en cache")
+    parser.add_argument("--no-year-lookup", action="store_true", help="Désactiver la recherche en ligne de l'année de sortie")
+    parser.add_argument("--show-titles", action="store_true", help="Afficher artiste/titre dans la console (sinon mode aveugle)")
+    args = parser.parse_args()
+
+    if not args.input_dir.exists():
+        print(f"Erreur : dossier introuvable : {args.input_dir}", file=sys.stderr)
+        return 1
+
+    files = find_audio_files(args.input_dir)
+    if args.limit > 0:
+        files = files[: args.limit]
+    if not files:
+        print(f"Aucun fichier audio trouvé dans {args.input_dir}", file=sys.stderr)
+        return 1
+
+    overrides: dict[str, Any] = {}
+    if args.overrides.exists():
+        overrides = json.loads(args.overrides.read_text(encoding="utf-8"))
+
+    print(f"Bandle FR pipeline — {len(files)} morceau(x) détecté(s) | modèle: {args.model}")
+    if not args.show_titles:
+        print("Mode aveugle actif (zéro spoil dans la console ; --show-titles pour afficher les noms).")
+
+    vocal_fn, inst_fn = make_ai_separator(args.model, args.models_dir)
+    year_cache = args.models_dir / "year_cache.json"
+    entries: list[dict[str, Any]] = []
+    errors = 0
+
+    for idx, src in enumerate(files, start=1):
+        tid = file_fingerprint(src)
+        label = f"{src.stem}" if args.show_titles else tid
+        try:
+            entry = process_track(
+                src_path=src,
+                out_data_dir=args.out,
+                separate_fn=inst_fn,
+                vocal_separate_fn=vocal_fn,
+                model_name=args.model,
+                clip_sec=args.clip_sec,
+                override=overrides.get(tid),
+                force=args.force,
+                year_cache_path=year_cache,
+                enable_year_lookup=not args.no_year_lookup,
+            )
+            if entry is None:
+                print(f"[{idx:03d}/{len(files):03d}] {label} — exclu (override)")
+                continue
+            entries.append(entry)
+            chain = " -> ".join(s["instrument"] for s in entry["steps"])
+            yr_tag = f" | {entry['year']}" if entry.get("year") else ""
+            warn_tag = f" | ⚠️ {entry['quality_warning']}" if entry.get("quality_warning") else ""
+            print(f"[{idx:03d}/{len(files):03d}] {label} — {len(entry['steps'])} étapes ({chain}) | {entry['duration']}s @ {entry['start_sec']}s{yr_tag}{warn_tag}")
+        except Exception as exc:
+            errors += 1
+            print(f"[{idx:03d}/{len(files):03d}] {label} — ERREUR: {exc}", file=sys.stderr)
+
+    cat_path = write_catalog(args.out, entries)
+    flagged = [e for e in entries if e.get("quality_warning")]
+    print(f"\nTerminé : {len(entries)} titre(s) prêts dans {cat_path} ({errors} erreur(s), {len(flagged)} alerte(s) qualité source).")
+    if flagged:
+        print("Alertes qualité source (fichiers d'origine sourds/compressés) :")
+        for e in flagged:
+            lbl = f"{e['artist']} - {e['title']}" if args.show_titles else e["id"]
+            print(f"  - {lbl} : {e['quality_warning']}")
+    return 0 if errors == 0 else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

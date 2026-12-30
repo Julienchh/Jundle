@@ -1,0 +1,19 @@
+{
+  "name": "Bandle FR — Blind Test Voiture",
+  "short_name": "Bandle FR",
+  "description": "Devinez les monuments de la chanson française instrument par instrument, même hors-ligne en voiture.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

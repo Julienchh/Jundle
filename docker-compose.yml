@@ -1,0 +1,10 @@
+services:
+  bandle-fr:
+    build: .
+    container_name: bandle-fr
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+    volumes:
+      # Copiez le contenu de web/data/ généré sur votre PC dans ./data/ sur le NAS
+      - ./data:/usr/share/nginx/html/data:ro
