@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bandle-shell-v21";
+const SHELL_CACHE = "bandle-shell-v22";
 const AUDIO_CACHE = "bandle-audio-v10";
 const SHELL_ASSETS = [
   "/play",
@@ -79,8 +79,13 @@ self.addEventListener("fetch", (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept live SSE / API or the public /view screen
-  if (url.pathname.startsWith("/api/") || url.pathname === "/view" || url.pathname.startsWith("/view.")) {
+  // Never intercept live SSE / API, full-song Range streaming (/data/full/), or the public /view screen
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/data/full/") ||
+    url.pathname === "/view" ||
+    url.pathname.startsWith("/view.")
+  ) {
     return;
   }
 

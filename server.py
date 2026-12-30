@@ -126,7 +126,7 @@ def _safe_resolve(rel_path: str) -> Path | None:
 def _cache_control_for(url_path: str) -> str:
     if url_path in ("/sw.js", "/data/catalog.json", "/play", "/view", "/index.html", "/view.html"):
         return "no-cache, no-store, must-revalidate"
-    if url_path.startswith("/data/tracks/"):
+    if url_path.startswith("/data/tracks/") or url_path.startswith("/data/full/"):
         return "public, max-age=31536000, immutable"
     return "no-cache"
 

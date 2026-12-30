@@ -84,6 +84,15 @@
   let rafId = 0;
   const bufferCache = new Map();
 
+  // Streaming <audio> engine for seamless loop -> full-song continuation after reveal
+  const fullAudio = new Audio();
+  fullAudio.preload = "auto";
+  fullAudio.loop = false;
+  let fullMode = false;
+  let fullToken = 0;
+  let fullWantPlay = false;
+  let fullAudioUnlocked = false;
+
   // Tiny silent looping WAV anchor so Android/iOS Bluetooth & steering-wheel MediaSession stay active
   const keepAliveAudio = (() => {
     const numSamples = 8000;
@@ -102,6 +111,21 @@
   })();
 
   function ensureAudioCtx() {
+    if (!fullAudioUnlocked) {
+      fullAudioUnlocked = true;
+      // Unlock <audio> gesture once on mobile browsers so async full-song handoff always plays
+      try {
+        fullAudio.muted = true;
+        const p = fullAudio.play();
+        if (p && p.then) {
+          p.then(() => { fullAudio.pause(); fullAudio.muted = false; }).catch(() => { fullAudio.muted = false; });
+        } else {
+          fullAudio.muted = false;
+        }
+      } catch {
+        fullAudio.muted = false;
+      }
+    }
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Ctx();
@@ -135,6 +159,9 @@
   }
 
   function currentPlaybackOffset() {
+    if (fullMode) {
+      return Number.isFinite(fullAudio.currentTime) ? fullAudio.currentTime : pausedOffset;
+    }
     if (!state.isPlaying || !audioCtx || activeLoopDur <= 0) return pausedOffset;
     const raw = audioCtx.currentTime - playOriginCtxTime;
     return ((raw % activeLoopDur) + activeLoopDur) % activeLoopDur;
@@ -153,7 +180,21 @@
   }
 
   function updateVuMeter() {
-    if (!analyser || !freqData || !state.isPlaying) {
+    if (!state.isPlaying) {
+      resetVuMeter();
+      return;
+    }
+    if (fullMode) {
+      // Plain <audio> bypasses AudioContext so screen-off car playback never mutes; gentle visual motion
+      el.vuMeter.classList.add("live");
+      const t = performance.now() * 0.006;
+      for (let i = 0; i < vuBars.length; i++) {
+        const wave = 0.5 + 0.35 * Math.sin(t + i * 0.9) + 0.15 * Math.cos(t * 1.7 - i * 0.6);
+        vuBars[i].style.transform = `scaleY(${Math.max(0.18, Math.min(0.95, wave)).toFixed(3)})`;
+      }
+      return;
+    }
+    if (!analyser || !freqData) {
       resetVuMeter();
       return;
     }
@@ -212,11 +253,11 @@
     } catch {
       return;
     }
-    if (token !== playToken) return;
+    if (token !== playToken || fullMode) return;
     if (ctx.state === "suspended") {
       try { await ctx.resume(); } catch {}
     }
-    if (token !== playToken) return;
+    if (token !== playToken || fullMode) return;
 
     // Padded cyclic AAC loop points: loop strictly inside [loop_start .. loop_start + duration]
     const targetDur = state.track && state.track.duration ? state.track.duration : buf.duration;
@@ -491,6 +532,115 @@
     return new URL(DATA_BASE + rel + q, window.location.href).href;
   }
 
+  function fullTrackUrl(track) {
+    return new URL(`${DATA_BASE}full/${track.id}.mp3`, window.location.href).href;
+  }
+
+  function stopFullAudio() {
+    fullToken += 1;
+    fullMode = false;
+    try {
+      fullAudio.pause();
+      fullAudio.removeAttribute("src");
+      fullAudio.load();
+    } catch {}
+  }
+
+  fullAudio.addEventListener("ended", () => {
+    if (!fullMode) return;
+    state.isPlaying = false;
+    pausedOffset = Number.isFinite(fullAudio.duration) ? fullAudio.duration : pausedOffset;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    setBarScale(el.progressFill, 1);
+    el.timeNow.textContent = fmtTime(pausedOffset);
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+    resetVuMeter();
+    renderPlayButton();
+    scheduleBroadcast();
+  });
+
+  function tryUpgradeToFullTrack(track) {
+    if (!navigator.onLine || !track) return;
+    const myToken = ++fullToken;
+    fullWantPlay = true;
+    const url = fullTrackUrl(track);
+    const baseStart = Number(track.start_sec) || 0;
+
+    const cleanup = () => {
+      fullAudio.removeEventListener("loadedmetadata", onMeta);
+      fullAudio.removeEventListener("seeked", onSeeked);
+      fullAudio.removeEventListener("error", onErr);
+    };
+    const stillValid = () =>
+      myToken === fullToken &&
+      state.revealed &&
+      state.track &&
+      state.track.id === track.id &&
+      state.playingStep === "reveal";
+
+    const onErr = () => cleanup();
+
+    const onSeeked = () => {
+      cleanup();
+      if (!stillValid()) return;
+      const activateFull = () => {
+        if (!stillValid()) return;
+        fullMode = true;
+        playToken += 1; // cancel any still-decoding reveal.m4a Web Audio handoff
+        if (Number.isFinite(fullAudio.duration) && fullAudio.duration > 0) {
+          activeLoopDur = fullAudio.duration;
+        }
+        fadeOutAndStop(activeSource, activeGain, 0.035);
+        activeSource = null;
+        activeGain = null;
+        keepAliveAudio.pause();
+        state.isPlaying = true;
+        if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+        renderPlayButton();
+        if (!rafId) rafId = requestAnimationFrame(tickProgress);
+        scheduleBroadcast();
+      };
+
+      if (fullWantPlay || state.isPlaying) {
+        fullAudio.muted = false;
+        fullAudio.play().then(activateFull).catch(() => {});
+      } else {
+        fullMode = true;
+        playToken += 1;
+        if (Number.isFinite(fullAudio.duration) && fullAudio.duration > 0) {
+          activeLoopDur = fullAudio.duration;
+        }
+        pausedOffset = fullAudio.currentTime;
+        el.timeNow.textContent = fmtTime(pausedOffset);
+        el.timeTotal.textContent = fmtTime(activeLoopDur);
+        setBarScale(el.progressFill, activeLoopDur > 0 ? pausedOffset / activeLoopDur : 0);
+      }
+    };
+
+    const onMeta = () => {
+      if (!stillValid()) { cleanup(); return; }
+      const dur = fullAudio.duration;
+      if (!Number.isFinite(dur) || dur <= baseStart + 1) { cleanup(); return; }
+      const liveOffset = state.isPlaying ? currentPlaybackOffset() : pausedOffset;
+      const target = Math.min(Math.max(0, baseStart + liveOffset), Math.max(0, dur - 0.5));
+      try {
+        fullAudio.currentTime = target;
+      } catch {
+        cleanup();
+      }
+    };
+
+    fullAudio.pause();
+    fullAudio.addEventListener("loadedmetadata", onMeta);
+    fullAudio.addEventListener("seeked", onSeeked);
+    fullAudio.addEventListener("error", onErr);
+    fullAudio.src = url;
+    fullAudio.load();
+  }
+
   // Two-tap inline confirmation guard for destructive actions (prevents accidental car taps)
   function wireGuardedAction(btn, confirmText, action) {
     let timer = 0;
@@ -695,12 +845,17 @@
   }
 
   function pauseAudio() {
+    fullWantPlay = false;
     if (!state.isPlaying) return;
     pausedOffset = currentPlaybackOffset();
     playToken += 1;
-    fadeOutAndStop(activeSource, activeGain, 0.015);
-    activeSource = null;
-    activeGain = null;
+    if (fullMode) {
+      try { fullAudio.pause(); } catch {}
+    } else {
+      fadeOutAndStop(activeSource, activeGain, 0.015);
+      activeSource = null;
+      activeGain = null;
+    }
     state.isPlaying = false;
     keepAliveAudio.pause();
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
@@ -715,6 +870,7 @@
 
   function stopAudio() {
     playToken += 1;
+    stopFullAudio();
     fadeOutAndStop(activeSource, activeGain, 0.01);
     activeSource = null;
     activeGain = null;
@@ -742,6 +898,11 @@
     setBarScale(el.progressFill, frac);
     el.progressBar.setAttribute("aria-valuenow", String(Math.floor(clamped)));
     el.timeNow.textContent = fmtTime(clamped);
+    if (fullMode) {
+      try { fullAudio.currentTime = clamped; } catch {}
+      scheduleBroadcast();
+      return;
+    }
     if (state.isPlaying) {
       playUrlAt(stepUrl(state.track, state.playingStep), clamped, 0.015);
     } else {
@@ -753,6 +914,18 @@
     if (!state.track) return;
     if (state.isPlaying) {
       pauseAudio();
+    } else if (fullMode) {
+      if (fullAudio.ended) {
+        fullAudio.currentTime = state.track.start_sec || 0;
+      }
+      fullAudio.muted = false;
+      fullAudio.play().then(() => {
+        state.isPlaying = true;
+        if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+        renderPlayButton();
+        if (!rafId) rafId = requestAnimationFrame(tickProgress);
+        scheduleBroadcast();
+      }).catch(() => {});
     } else {
       const url = stepUrl(state.track, state.playingStep);
       playUrlAt(url, pausedOffset, 0.015);
@@ -790,6 +963,11 @@
 
   function selectStep(index) {
     if (!state.track || index > state.unlockedStep) return;
+    if (fullMode) {
+      stopFullAudio();
+      pausedOffset = 0;
+      activeLoopDur = state.track.duration || 16;
+    }
     state.playingStep = index;
     switchAudioTo(stepUrl(state.track, index), true);
     renderRound();
@@ -802,7 +980,9 @@
     state.unlockedStep = state.track.steps.length - 1;
     state.playingStep = "reveal";
     setGuessSheetOpen(false);
+    // Start reveal loop immediately (0ms gap & offline fallback), then seamlessly exit loop into full song
     switchAudioTo(stepUrl(state.track, "reveal"), true);
+    tryUpgradeToFullTrack(state.track);
     renderRound();
     updateMediaSession();
     scheduleBroadcast();
