@@ -1,4 +1,4 @@
-const SHELL_CACHE = "bandle-shell-v17";
+const SHELL_CACHE = "bandle-shell-v18";
 const AUDIO_CACHE = "bandle-audio-v10";
 const SHELL_ASSETS = [
   "/play",

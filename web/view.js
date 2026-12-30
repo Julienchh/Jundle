@@ -245,11 +245,12 @@
       guesses.forEach((g) => {
         const dotClass = g.status === "right" ? "ok" : g.status === "artist" ? "warn" : "negative";
         const row = document.createElement("div");
+        const text = g.title && g.artist ? `${g.title} — ${g.artist}` : g.title || g.label;
         row.className = `v-guess-row ${g.status}`;
         row.innerHTML = `
           <span class="guess-main">
             <span class="dot ${dotClass}" aria-hidden="true"></span>
-            <span class="guess-text">${escapeHtml(g.label)}</span>
+            <span class="guess-text">${escapeHtml(text)}</span>
           </span>
           <span class="guess-badge">${escapeHtml(g.badge)}</span>
         `;

@@ -353,7 +353,35 @@
   function artistsMatch(artistA, artistB) {
     const a = splitArtists(artistA);
     const b = splitArtists(artistB);
-    return a.some((x) => b.includes(x));
+    return a.some((x) =>
+      b.some((y) => {
+        if (x === y) return true;
+        const minLen = Math.min(x.length, y.length);
+        return minLen >= 5 && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `));
+      })
+    );
+  }
+
+  // Strip redundant "Artist - Title" prefix baked into YouTube-ripped track titles
+  function displayTitle(rawTitle, rawArtist) {
+    const title = (rawTitle || "").trim();
+    if (!title || !rawArtist) return title;
+    const m = title.match(/^(.+?)\s+[-–—|]\s+(.+)$/);
+    if (!m) return title;
+    const prefix = m[1].trim();
+    const rest = m[2].trim();
+    if (rest.length < 2) return title;
+    if (artistsMatch(prefix, rawArtist)) return rest;
+    const pNorm = norm(prefix);
+    const aNorm = norm(rawArtist);
+    if (pNorm.length >= 4 && aNorm.length >= 4) {
+      if (` ${aNorm} `.includes(` ${pNorm} `) || ` ${pNorm} `.includes(` ${aNorm} `)) return rest;
+      if (Math.min(pNorm.length, aNorm.length) >= 5 && (aNorm.startsWith(pNorm) || pNorm.startsWith(aNorm))) return rest;
+      const pToks = pNorm.split(" ").filter((w) => w.length >= 3);
+      const aSet = new Set(aNorm.split(" ").filter(Boolean));
+      if (pToks.length >= 1 && pToks.every((w) => aSet.has(w))) return rest;
+    }
+    return title;
   }
 
   function freeTextMatchesArtist(query, targetArtist) {
@@ -370,11 +398,11 @@
     return false;
   }
 
-  function freeTextMatchesTitle(query, targetTitle) {
+  function freeTextMatchesTitle(query, targetTitle, targetArtist = "") {
     const q = norm(query);
-    const t = norm(targetTitle);
-    if (q.length < 3 || !t) return false;
-    return q === t || (t.length >= 6 && q.includes(t));
+    if (q.length < 3) return false;
+    const candidates = [norm(targetTitle), norm(displayTitle(targetTitle, targetArtist))].filter(Boolean);
+    return candidates.some((t) => q === t || (t.length >= 6 && q.includes(t)));
   }
 
   function fmtTime(sec) {
@@ -712,7 +740,7 @@
     // Anti-spoiler: never expose real song title on Bluetooth / car dashboard before reveal
     if (state.revealed) {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: state.track.title,
+        title: displayTitle(state.track.title, state.track.artist),
         artist: state.track.artist,
         album: state.track.year ? `Jundle (${state.track.year})` : "Jundle",
       });
@@ -777,14 +805,30 @@
     state.guesses.forEach((g) => {
       const dotClass = g.status === "right" ? "ok" : g.status === "artist" ? "warn" : "negative";
       const row = document.createElement("div");
+      const titleText = g.title || g.label;
       row.className = `guess-row ${g.status}`;
-      row.innerHTML = `
-        <span class="guess-main">
-          <span class="dot ${dotClass}" aria-hidden="true"></span>
-          <span class="guess-text">${escapeHtml(g.label)}</span>
-        </span>
-        <span class="guess-badge">${escapeHtml(g.badge)}</span>
-      `;
+      if (g.artist) {
+        row.innerHTML = `
+          <div class="guess-top">
+            <span class="dot ${dotClass}" aria-hidden="true"></span>
+            <span class="guess-title">${escapeHtml(titleText)}</span>
+          </div>
+          <div class="guess-sub">
+            <span class="guess-artist">${escapeHtml(g.artist)}</span>
+            <span class="guess-badge">${escapeHtml(g.badge)}</span>
+          </div>
+        `;
+      } else {
+        row.innerHTML = `
+          <div class="guess-inline">
+            <span class="guess-top">
+              <span class="dot ${dotClass}" aria-hidden="true"></span>
+              <span class="guess-title">${escapeHtml(titleText)}</span>
+            </span>
+            <span class="guess-badge">${escapeHtml(g.badge)}</span>
+          </div>
+        `;
+      }
       el.guessHistory.appendChild(row);
     });
   }
@@ -846,7 +890,7 @@
       el.mysteryReadout.classList.add("hidden");
       el.revealCard.classList.remove("hidden");
       el.revealArtist.textContent = t.artist;
-      el.revealTitle.textContent = t.title;
+      el.revealTitle.textContent = displayTitle(t.title, t.artist);
       el.revealMeta.textContent = [
         t.year ? String(t.year) : null,
         t.bpm ? `${t.bpm} BPM` : null,
@@ -958,7 +1002,8 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "suggestion-item";
-      btn.innerHTML = `<span class="suggestion-title">${escapeHtml(m.title)}</span><span class="suggestion-artist">${escapeHtml(m.artist)}</span>`;
+      const clean = displayTitle(m.title, m.artist);
+      btn.innerHTML = `<span class="suggestion-title">${escapeHtml(clean)}</span><span class="suggestion-artist">${escapeHtml(m.artist)}</span>`;
       btn.addEventListener("click", () => submitTrackGuess(m));
       el.guessSuggestions.appendChild(btn);
     });
@@ -970,10 +1015,11 @@
     el.guessInput.value = "";
 
     const target = state.track;
-    const label = `${chosen.artist} — ${chosen.title}`;
+    const clean = displayTitle(chosen.title, chosen.artist);
+    const label = `${clean} — ${chosen.artist}`;
 
     if (chosen.id === target.id) {
-      state.guesses.unshift({ status: "right", label, badge: "Trouvé", trackId: chosen.id });
+      state.guesses.unshift({ status: "right", title: clean, artist: chosen.artist, label, badge: "Trouvé", trackId: chosen.id });
       revealAnswer();
       return;
     }
@@ -981,6 +1027,8 @@
     if (artistsMatch(chosen.artist, target.artist)) {
       state.guesses.unshift({
         status: "artist",
+        title: clean,
+        artist: chosen.artist,
         label,
         badge: "Bon artiste, autre titre",
         trackId: chosen.id,
@@ -993,7 +1041,7 @@
     if (chosen.year && target.year && chosen.year !== target.year) {
       badge = target.year > chosen.year ? `Après ${chosen.year}` : `Avant ${chosen.year}`;
     }
-    state.guesses.unshift({ status: "wrong", label, badge, trackId: chosen.id });
+    state.guesses.unshift({ status: "wrong", title: clean, artist: chosen.artist, label, badge, trackId: chosen.id });
     advanceStepOnWrongGuess();
   }
 
@@ -1003,13 +1051,16 @@
     if (text.length < 2) return;
 
     const target = state.track;
+    const targetClean = displayTitle(target.title, target.artist);
 
-    if (freeTextMatchesTitle(text, target.title)) {
+    if (freeTextMatchesTitle(text, target.title, target.artist)) {
       el.guessInput.value = "";
       el.guessSuggestions.innerHTML = "";
       state.guesses.unshift({
         status: "right",
-        label: `${target.artist} — ${target.title}`,
+        title: targetClean,
+        artist: target.artist,
+        label: `${targetClean} — ${target.artist}`,
         badge: "Trouvé",
         trackId: target.id,
       });
@@ -1028,6 +1079,8 @@
       el.guessSuggestions.innerHTML = "";
       state.guesses.unshift({
         status: "artist",
+        title: text,
+        artist: "",
         label: text,
         badge: "Bon artiste",
       });
@@ -1037,9 +1090,10 @@
 
     el.guessInput.value = "";
     el.guessSuggestions.innerHTML = "";
-    setGuessSheetOpen(false);
     state.guesses.unshift({
       status: "wrong",
+      title: text,
+      artist: "",
       label: text,
       badge: "Autre morceau",
     });
@@ -1097,7 +1151,7 @@
         <div class="admin-left">
           <span class="dot ${dotClass}" aria-hidden="true"></span>
           <div class="admin-info">
-            <div class="admin-title">${escapeHtml(t.title)}</div>
+            <div class="admin-title">${escapeHtml(displayTitle(t.title, t.artist))}</div>
             <div class="admin-artist">${escapeHtml(t.artist)}</div>
             <div class="admin-meta mono-meta">
               <span>${escapeHtml(metaParts.join(" · "))}</span>
@@ -1421,6 +1475,8 @@
       revealed: state.revealed,
       guesses: state.guesses.slice(0, 6).map((g) => ({
         status: g.status,
+        title: g.title || g.label,
+        artist: g.artist || "",
         label: g.label,
         badge: g.badge,
       })),
@@ -1430,7 +1486,7 @@
     if (state.revealed) {
       payload.reveal = {
         artist: t.artist,
-        title: t.title,
+        title: displayTitle(t.title, t.artist),
         year: t.year || null,
         bpm: t.bpm || null,
       };
