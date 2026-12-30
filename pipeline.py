@@ -37,7 +37,7 @@ import soundfile as sf
 from scipy.ndimage import gaussian_filter1d, minimum_filter1d
 from scipy.signal import butter, oaconvolve, resample_poly, sosfilt, sosfiltfilt, welch
 
-PIPELINE_VERSION = 13
+PIPELINE_VERSION = 14
 MAX_STEPS = 5
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".wma"}
 DEFAULT_VOCAL_MODELS = (
@@ -356,6 +356,14 @@ def _normalize_01(arr: np.ndarray) -> np.ndarray:
     return np.clip((arr - lo) / (hi - lo), 0.0, 1.0).astype(np.float32)
 
 
+def _norm_peak(arr: np.ndarray, pct: float = 99.5) -> np.ndarray:
+    """Peak-preserving normalization for sparse boundary novelty curves (avoids p95 plateau clipping)."""
+    hi = float(np.percentile(arr, pct))
+    if hi < 1e-8:
+        return np.zeros_like(arr, dtype=np.float32)
+    return np.clip(arr / hi, 0.0, 1.0).astype(np.float32)
+
+
 def _checkerboard_novelty(sim: np.ndarray, half_width: int) -> np.ndarray:
     """Foote (2000) Gaussian-tapered checkerboard novelty along main diagonal -> peaks at section boundaries."""
     n = sim.shape[0]
@@ -516,7 +524,7 @@ def detect_candidate_segments(
 
     sim_comb = (0.62 * sim_chroma + 0.38 * sim_mfcc).astype(np.float32)
     # Unclipped MFCC similarity preserves negative contrast for Foote section boundaries
-    sim_comb_foote = (0.62 * sim_chroma + 0.38 * sim_mfcc_raw).astype(np.float32)
+    sim_comb_foote = (0.55 * sim_chroma + 0.45 * sim_mfcc_raw).astype(np.float32)
 
     # Detect true downbeat phase (beat 1 of each bar) via chord-change novelty + bass onset flux
     chord_novelty = np.zeros(n, dtype=np.float32)
@@ -543,16 +551,31 @@ def detect_candidate_segments(
 
     downbeat_times = unit_starts[downbeat_phase::meter].astype(np.float32) if use_beats else unit_starts.astype(np.float32)
 
-    # Section-boundary novelty + rising-energy transition score (Verse -> Chorus entrance!)
-    half_w = max(4, 2 * meter)
-    sec_nov = _normalize_01(_checkerboard_novelty(sim_comb_foote, half_width=half_w))
+    # Multi-scale peak-normalized Foote section boundaries (2-bar, 4-bar, 8-bar)
+    # Uses p99.5 peak normalization so real chorus/verse starts remain sharp single-bar peaks (not p95 plateaus)
+    nov2 = _norm_peak(_checkerboard_novelty(sim_comb_foote, half_width=max(4, 2 * meter)))
+    nov4 = _norm_peak(_checkerboard_novelty(sim_comb_foote, half_width=max(8, 4 * meter)))
+    nov8 = _norm_peak(_checkerboard_novelty(sim_comb_foote, half_width=max(16, 8 * meter)))
+    sec_nov = (0.20 * nov2 + 0.45 * nov4 + 0.35 * nov8).astype(np.float32)
+
+    # Local-maximum prominence gate: locks loop starts onto true structural section entrances
+    sec_peak = np.zeros(n, dtype=np.float32)
+    rad_p = max(3, meter)
+    for i in range(rad_p, n - rad_p):
+        loc_max = float(np.max(sec_nov[i - rad_p : i + rad_p + 1]))
+        if loc_max > 1e-6 and sec_nov[i] >= 0.90 * loc_max:
+            sec_peak[i] = sec_nov[i]
+    # +-1 beat tolerance lets downbeat_phase snap cleanly onto exact Beat 1 of the section
+    sec_peak_tol = np.maximum(sec_peak, np.maximum(np.roll(sec_peak, 1), np.roll(sec_peak, -1)))
+
+    half_w = max(8, 4 * meter)
     energy_rise = np.zeros(n, dtype=np.float32)
     for i in range(half_w, n - half_w):
         before = float(np.mean(sync_rms[i - half_w : i]))
         after = float(np.mean(sync_rms[i : i + half_w]))
         energy_rise[i] = max(0.0, after - before)
-    rise_n = _normalize_01(energy_rise)
-    entrance_score = 0.60 * sec_nov + 0.40 * rise_n
+    rise_n = _norm_peak(energy_rise)
+    entrance_score = 0.72 * sec_nov + 0.28 * rise_n
 
     # Strictly musical phrase lengths (8 or 16 bars in 14.5s-25.5s so players get a full recognizable phrase!)
     eff_target = max(target_sec, MIN_LOOP_SEC)
@@ -609,6 +632,11 @@ def detect_candidate_segments(
         wrap_n = _normalize_01(wrap_score)
         ent_n = entrance_score[:m]
 
+        # Structural boundary gate: strongly prefer loops that BOTH open and close on real section boundaries
+        end_nov = np.array([float(sec_peak_tol[min(n - 1, i + clip_units)]) for i in range(m)], dtype=np.float32)
+        start_gate = 0.45 + 0.55 * sec_peak_tol[:m]
+        end_bonus = 0.88 + 0.12 * end_nov
+
         # Smooth trapezoidal Chorus 1/2 position prior (no hard boundary cliffs at 12%/16%/62%)
         rel_pos = unit_starts[:m] / max(total_sec, 1e-6)
         pos_weight = np.interp(
@@ -628,7 +656,9 @@ def detect_candidate_segments(
         dur_pref = math.exp(-(((est_dur - eff_target) / 7.5) ** 2))
 
         combined = (
-            (0.30 * rep_n + 0.34 * rms_n + 0.16 * ent_n + 0.12 * wrap_n + 0.08 * voc_n)
+            (0.28 * rep_n + 0.24 * rms_n + 0.26 * ent_n + 0.12 * wrap_n + 0.10 * voc_n)
+            * start_gate
+            * end_bonus
             * pos_weight
             * downbeat_mask
             * dur_pref
