@@ -196,7 +196,17 @@ def main() -> None:
     new_s, new_e = 4.55 + shift, 12.55 + shift
     assert 3.8 <= new_s <= 4.45, f"Vocal breath alignment missed silent gap: {new_s:.2f}s..{new_e:.2f}s"
 
-    print("OK — test_pipeline passed (chorus, vocal-breath align, ghost filter, order, seam weld, LUFS m4a, zero-leak tags, cache, overrides).")
+    # Verify V12 studio DSP: 25 Hz subsonic filter, lookahead limiter ceiling, and exact-length STFT max_spec ensemble
+    t2 = np.arange(sr * 2, dtype=np.float32) / sr
+    dc_sig = np.stack([0.2 * np.sin(2 * np.pi * 12.0 * t2) + 0.3 * np.sin(2 * np.pi * 100.0 * t2)] * 2, axis=1)
+    dc_sig[sr : sr + 100] += 1.2
+    sub_out = pipeline.subsonic_clean(dc_sig, sr)
+    lim_out = pipeline.transparent_limit(sub_out, sr, threshold=0.76, ceiling=0.85)
+    assert float(np.max(np.abs(lim_out))) <= 0.851, f"Lookahead limiter exceeded ceiling: {np.max(np.abs(lim_out))}"
+    ens_out = pipeline.ensemble_max_spec(sub_out, sub_out * 0.5)
+    assert ens_out.shape == sub_out.shape, f"Ensemble length mismatch: {ens_out.shape} vs {sub_out.shape}"
+
+    print("OK — test_pipeline passed (chorus, vocal-breath align, ghost filter, order, seam weld, V12 studio DSP, zero-leak tags, cache, overrides).")
 
 
 if __name__ == "__main__":

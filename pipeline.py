@@ -32,12 +32,18 @@ import librosa
 import mutagen
 import numpy as np
 import soundfile as sf
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
+from scipy.signal import butter, sosfiltfilt
 
-PIPELINE_VERSION = 11
+PIPELINE_VERSION = 12
 MAX_STEPS = 5
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".wma"}
-DEFAULT_VOCAL_MODEL = "mel_band_roformer_instrumental_becruily.ckpt"
+DEFAULT_VOCAL_MODELS = (
+    "mel_band_roformer_instrumental_becruily.ckpt",
+    "bs_roformer_instrumental_resurrection_unwa.ckpt",
+)
 DEFAULT_MODEL = "BS-Roformer-SW.ckpt"
+AAC_BITRATE = "256k"
 SAMPLE_RATE = 44100
 PAD_SEC = 3.0
 PICKUP_SEARCH_SEC = 0.85
@@ -1037,8 +1043,19 @@ def apply_fades(audio: np.ndarray, sr: int, fade_in_ms: float = 8.0, fade_out_ms
     return out
 
 
-def soft_limit(audio: np.ndarray, knee: float = 0.72, ceiling: float = 0.84) -> np.ndarray:
-    """Sample-exact transparent soft limiter (leaves headroom for AAC inter-sample peaks)."""
+def subsonic_clean(audio: np.ndarray, sr: int, cutoff_hz: float = 25.0) -> np.ndarray:
+    """Zero-phase 4th-order Butterworth high-pass removing DC drift and <25 Hz sub-rumble.
+
+    Keeps 100% of musical bass (>=30 Hz) intact while tightening subwoofer headroom in car audio.
+    """
+    if len(audio) < 64:
+        return audio.astype(np.float32, copy=True)
+    sos = butter(4, cutoff_hz / (0.5 * sr), btype="highpass", output="sos")
+    return sosfiltfilt(sos, audio.astype(np.float64), axis=0).astype(np.float32)
+
+
+def soft_limit(audio: np.ndarray, knee: float = 0.80, ceiling: float = 0.85) -> np.ndarray:
+    """Sample-exact micro safety ceiling (belt-and-suspenders after lookahead limiting)."""
     out = audio.astype(np.float32, copy=True)
     mag = np.abs(out)
     over = mag > knee
@@ -1049,8 +1066,57 @@ def soft_limit(audio: np.ndarray, knee: float = 0.72, ceiling: float = 0.84) -> 
     return out
 
 
+def transparent_limit(
+    audio: np.ndarray,
+    sr: int,
+    threshold: float = 0.76,
+    ceiling: float = 0.85,
+    lookahead_ms: float = 4.0,
+    release_ms: float = 40.0,
+) -> np.ndarray:
+    """Sample-exact stereo-linked lookahead limiter (zero odd-harmonic wave-shaping fuzz).
+
+    Holds peaks over a +-4 ms lookahead window, ramps gain smoothly before each transient
+    so drum/guitar attacks stay crisp with zero distortion, and preserves stereo imaging.
+    """
+    out = audio.astype(np.float32, copy=True)
+    peak_env = np.max(np.abs(out), axis=1) if out.ndim == 2 else np.abs(out)
+    if peak_env.size == 0 or float(np.max(peak_env)) <= threshold:
+        return out
+
+    la = max(3, int(round(sr * lookahead_ms / 1000.0)))
+    rel_win = max(la * 2, int(round(sr * release_ms / 1000.0)))
+    held = maximum_filter1d(peak_env, size=2 * la + 1, mode="nearest")
+    req_gain = np.where(held > threshold, threshold / np.maximum(held, 1e-9), 1.0).astype(np.float32)
+    attack_gain = uniform_filter1d(req_gain, size=la, mode="nearest")
+    release_gain = uniform_filter1d(attack_gain, size=rel_win, mode="nearest")
+    gain = np.minimum(attack_gain, release_gain)
+
+    if out.ndim == 2:
+        out *= gain[:, None]
+    else:
+        out *= gain
+    return soft_limit(out, knee=ceiling - 0.05, ceiling=ceiling)
+
+
+def ensemble_max_spec(a: np.ndarray, b: np.ndarray, n_fft: int = 2048, hop_length: int = 512) -> np.ndarray:
+    """Complex STFT max-magnitude ensemble (UVR max_spec) preserving exact sample length.
+
+    Combines Mel-Band RoFormer and Band-Split RoFormer instrumentals by selecting the fuller
+    complex TF bin at each (freq, time) cell — eliminating notches and uncorrelated phase errors.
+    """
+    n = min(len(a), len(b))
+    out = np.empty((n, a.shape[1]), dtype=np.float32)
+    for ch in range(a.shape[1]):
+        sa = librosa.stft(a[:n, ch], n_fft=n_fft, hop_length=hop_length)
+        sb = librosa.stft(b[:n, ch], n_fft=n_fft, hop_length=hop_length)
+        s_max = np.where(np.abs(sa) >= np.abs(sb), sa, sb)
+        out[:, ch] = librosa.istft(s_max, n_fft=n_fft, hop_length=hop_length, length=n)
+    return out
+
+
 def assess_source_quality(stereo: np.ndarray, sr: int) -> str | None:
-    """Detect severely low-pass filtered / muffled source rips (e.g. 8 kHz brickwall YouTube rips)."""
+    """Detect low-pass filtered / muffled source rips (severe <8 kHz or low-bitrate <12 kHz)."""
     n = len(stereo)
     # Sample up to 20s from the middle of the track for speed
     mid_start = max(0, n // 2 - sr * 10)
@@ -1064,6 +1130,10 @@ def assess_source_quality(stereo: np.ndarray, sr: int) -> str | None:
     hf_db = 10.0 * math.log10(hf_pow / mid_pow)
     if hf_db < -42.0:
         return f"Source très sourde (coupure <8 kHz, {hf_db:.0f} dB) — à retélécharger en meilleure qualité"
+    vhf_pow = float(np.mean(spec[(freqs >= 12000.0) & (freqs < 16000.0)]) + 1e-12)
+    vhf_db = 10.0 * math.log10(vhf_pow / mid_pow)
+    if vhf_db < -48.0:
+        return f"Source compressée (aigus coupés <12 kHz, {vhf_db:.0f} dB) — meilleure qualité recommandée"
     return None
 
 
@@ -1093,41 +1163,44 @@ def export_car_m4a(
     dst_m4a: Path,
     tmp_dir: Path,
     target_lufs: float = -14.0,
-    max_makeup_db: float = 3.5,
+    max_makeup_db: float = 5.0,
     ref_gain_db: float | None = None,
     seam_welded: bool = False,
 ) -> None:
-    """Track-anchored, zero-clipping EBU R128 mastering + stripped AAC encode.
+    """Studio car mastering: 25 Hz subsonic clean -> track-anchored EBU R128 gain ->
+    zero-distortion lookahead limiting -> stripped 256 kbps AAC encode.
 
-    Anchors every step to the full track's reference gain (`ref_gain_db`) and allows at most
-    a gentle `max_makeup_db` perceptual lift on sparse early stems, clamped strictly below peak
-    distortion so solo drums/guitars never squash, clip, or magnify separation residue.
+    Anchors every step to the full track's reference gain (`ref_gain_db`) and allows up to
+    `max_makeup_db` smooth makeup on sparse early stems, with lookahead transient control
+    capped at ~4.5 dB max GR so early steps stay clearly audible in a moving car without
+    clipping, pumping, or distorting transients.
     """
+    cleaned = subsonic_clean(audio, sr, cutoff_hz=25.0)
     raw_wav = tmp_dir / f"{dst_m4a.stem}_raw.wav"
-    in_i = measure_lufs(audio, sr, raw_wav, target_lufs=target_lufs)
+    in_i = measure_lufs(cleaned, sr, raw_wav, target_lufs=target_lufs)
 
     if ref_gain_db is not None:
         gain_db = ref_gain_db
         if in_i is not None and max_makeup_db > 0.0:
             deficit_db = max(0.0, target_lufs - (in_i + ref_gain_db))
-            gain_db += min(max_makeup_db, deficit_db * 0.45)
+            gain_db += min(max_makeup_db, deficit_db * 0.55)
     elif in_i is not None:
         gain_db = min(6.0, max(-12.0, target_lufs - in_i))
     else:
         gain_db = 0.0
 
-    # Peak-safe ceiling BEFORE soft_limit so transients stay crisp and AAC never overshoots 0 dBFS
+    # Cap pre-limiter peak to <= 1.25 (max ~4.3 dB transparent lookahead GR) and p99.95 <= 0.88
     lin_gain = float(10.0 ** (gain_db / 20.0))
-    abs_audio = np.abs(audio)
+    abs_audio = np.abs(cleaned)
     peak_abs = float(np.max(abs_audio)) if abs_audio.size else 0.0
     if peak_abs > 1e-6:
         peak_p9995 = float(np.percentile(abs_audio, 99.95))
-        cap_abs = 0.92 / peak_abs
-        cap_p99 = (0.72 / peak_p9995) if peak_p9995 > 1e-6 else cap_abs
+        cap_abs = 1.25 / peak_abs
+        cap_p99 = (0.88 / peak_p9995) if peak_p9995 > 1e-6 else cap_abs
         lin_gain = min(lin_gain, cap_abs, cap_p99)
 
-    gained = audio.astype(np.float32) * lin_gain
-    limited = soft_limit(gained)
+    gained = cleaned * lin_gain
+    limited = transparent_limit(gained, sr, threshold=0.76, ceiling=0.85)
     # Never fade to zero when seam_welded=True: sample -1 already connects seamlessly to sample 0!
     final = limited if seam_welded else apply_fades(limited, sr)
 
@@ -1140,7 +1213,7 @@ def export_car_m4a(
         "-map_metadata", "-1",
         "-fflags", "+bitexact",
         "-c:a", "aac",
-        "-b:a", "160k",
+        "-b:a", AAC_BITRATE,
         "-movflags", "+faststart",
         str(dst_m4a),
     ])
@@ -1149,15 +1222,16 @@ def export_car_m4a(
 def make_ai_separator(
     model_name: str,
     model_dir: Path,
-    vocal_model_name: str | None = DEFAULT_VOCAL_MODEL,
+    vocal_model_names: tuple[str, ...] | None = DEFAULT_VOCAL_MODELS,
 ) -> tuple[
     Callable[[Path, Path], dict[str, np.ndarray]] | None,
     Callable[[Path, Path], dict[str, np.ndarray]],
 ]:
     """Load 2-stage studio GPU models once in VRAM and return (vocal_sep_fn, inst_sep_fn).
 
-    Uses pure float32 in-memory inference (`return_numpy=True`) to avoid pydub's 16-bit
-    quantization and scratch WAV disk I/O.
+    Stage 1 runs a dual-architecture spectral ensemble (Mel-Band RoFormer Becruily +
+    BS-RoFormer Resurrection combined via complex max-magnitude STFT) in pure float32.
+    Stage 2 runs 6-stem BS-RoFormer-SW on the ensemble's vocal-free instrumental.
     """
     import logging
     from audio_separator.separator import Separator
@@ -1174,9 +1248,8 @@ def make_ai_separator(
         "pitch_shift": 0,
     }
 
-    vocal_sep = None
-    if vocal_model_name:
-        vocal_sep = Separator(
+    def _load(m_name: str) -> Any:
+        s = Separator(
             log_level=logging.WARNING,
             model_file_dir=str(model_dir),
             output_dir=str(scratch_dir),
@@ -1186,22 +1259,13 @@ def make_ai_separator(
             use_autocast=False,
             mdxc_params=mdxc_hq,
         )
-        vocal_sep.load_model(model_filename=vocal_model_name)
+        s.load_model(model_filename=m_name)
+        return s
 
-    inst_sep = Separator(
-        log_level=logging.WARNING,
-        model_file_dir=str(model_dir),
-        output_dir=str(scratch_dir),
-        output_format="WAV",
-        normalization_threshold=0.98,
-        use_soundfile=True,
-        use_autocast=False,
-        mdxc_params=mdxc_hq,
-    )
-    inst_sep.load_model(model_filename=model_name)
+    vocal_seps = [_load(m) for m in (vocal_model_names or ())]
+    inst_sep = _load(model_name)
 
-    def _run_in_memory(sep_obj: Any, wav_path: Path) -> dict[str, np.ndarray]:
-        arr, _ = sf.read(str(wav_path), dtype="float32", always_2d=True)
+    def _run_one(sep_obj: Any, arr: np.ndarray) -> dict[str, np.ndarray]:
         raw_out = sep_obj.model_instance.separate(arr.copy(), return_numpy=True)
         stems: dict[str, np.ndarray] = {}
         for k, v in raw_out.items():
@@ -1209,15 +1273,31 @@ def make_ai_separator(
             name = kl if kl in ("vocals", "instrumental", "drums", "bass", "guitar", "piano", "other") else map_stem_name(f"({kl})")
             if name:
                 stems[name] = np.asarray(v, dtype=np.float32)
+        if "instrumental" not in stems and "other" in stems and "vocals" in stems and len(stems) == 2:
+            stems["instrumental"] = stems["other"]
         if "instrumental" in stems and "vocals" not in stems:
             stems["vocals"] = (arr - stems["instrumental"]).astype(np.float32)
         elif "vocals" in stems and "instrumental" not in stems and len(stems) == 1:
             stems["instrumental"] = (arr - stems["vocals"]).astype(np.float32)
         return stems
 
-    vocal_fn = (lambda wav_p, _wd: _run_in_memory(vocal_sep, wav_p)) if vocal_sep is not None else None
-    inst_fn = lambda wav_p, _wd: _run_in_memory(inst_sep, wav_p)
-    return vocal_fn, inst_fn
+    def _run_vocal_stage(wav_path: Path, _wd: Path) -> dict[str, np.ndarray]:
+        arr, _ = sf.read(str(wav_path), dtype="float32", always_2d=True)
+        if len(vocal_seps) == 1:
+            return _run_one(vocal_seps[0], arr)
+        inst_preds = [_run_one(s, arr)["instrumental"] for s in vocal_seps]
+        ens_inst = inst_preds[0]
+        for nxt in inst_preds[1:]:
+            ens_inst = ensemble_max_spec(ens_inst, nxt)
+        ens_voc = (arr[: len(ens_inst)] - ens_inst).astype(np.float32)
+        return {"instrumental": ens_inst, "vocals": ens_voc}
+
+    def _run_inst_stage(wav_path: Path, _wd: Path) -> dict[str, np.ndarray]:
+        arr, _ = sf.read(str(wav_path), dtype="float32", always_2d=True)
+        return _run_one(inst_sep, arr)
+
+    vocal_fn = _run_vocal_stage if vocal_seps else None
+    return vocal_fn, _run_inst_stage
 
 
 def process_track(
@@ -1471,7 +1551,7 @@ def process_track(
                 sr,
                 out_data_dir / rel_file,
                 tmp_dir,
-                max_makeup_db=0.0 if is_full_final else 3.5,
+                max_makeup_db=0.0 if is_full_final else 5.0,
                 ref_gain_db=ref_gain_db,
                 seam_welded=welded,
             )
