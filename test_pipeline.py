@@ -206,7 +206,100 @@ def main() -> None:
     ens_out = pipeline.ensemble_max_spec(sub_out, sub_out * 0.5)
     assert ens_out.shape == sub_out.shape, f"Ensemble length mismatch: {ens_out.shape} vs {sub_out.shape}"
 
-    print("OK — test_pipeline passed (chorus, vocal-breath align, ghost filter, order, seam weld, V12 studio DSP, zero-leak tags, cache, overrides).")
+    # Verify vocal-guaranteed loop retry: a song with a LOUD instrumental break [12..28s]
+    # and a slightly quieter sung chorus [32..48s] MUST switch off the instrumental break into singing!
+    with tempfile.TemporaryDirectory(prefix="bandle_voc_test_") as td2:
+        root2 = Path(td2)
+        n2 = int(sr * 54.0)
+        t_v = np.arange(n2, dtype=np.float32) / sr
+        beat_ph = (t_v * 2.0) % 1.0
+        kick = 0.28 * np.exp(-beat_ph * 14.0) * np.sin(2 * np.pi * 65.0 * t_v)
+        inst_break = ((t_v >= 12.0) & (t_v < 28.0)).astype(np.float32)
+        sung_chorus = ((t_v >= 32.0) & (t_v < 48.0)).astype(np.float32)
+        # Loud brass/synth lead in [12..28s] tricks naive RMS+300-3400Hz detector, ZERO vocals there
+        other_m = 0.38 * inst_break * np.sin(2 * np.pi * 700.0 * t_v) + 0.12 * sung_chorus * np.sin(2 * np.pi * 330.0 * t_v)
+        bass_m = 0.16 * (inst_break + sung_chorus) * np.sin(2 * np.pi * 110.0 * t_v)
+        voc_m = 0.24 * sung_chorus * np.sin(2 * np.pi * (520.0 + 20.0 * np.sin(2 * np.pi * 5.0 * t_v)) * t_v)
+        stems2 = {
+            "drums": np.stack([kick, kick], axis=1).astype(np.float32),
+            "bass": np.stack([bass_m, bass_m], axis=1).astype(np.float32),
+            "other": np.stack([other_m, other_m], axis=1).astype(np.float32),
+            "vocals": np.stack([voc_m, voc_m], axis=1).astype(np.float32),
+            "guitar": np.zeros((n2, 2), dtype=np.float32),
+            "piano": np.zeros((n2, 2), dtype=np.float32),
+        }
+        mix2 = sum(stems2.values()).astype(np.float32)
+        src2 = root2 / "Artiste Test - Refrain Chante.wav"
+        sf.write(str(src2), mix2, sr, subtype="PCM_16")
+
+        def _match_offset(data: np.ndarray, ref: np.ndarray) -> int:
+            # Match across the full clip (strided by 128 samples) so identical pre-roll beats can't alias!
+            d_sub = data[::128, 0]
+            n_d = len(d_sub)
+            best_p, best_e = 0, float("inf")
+            for pos in range(0, len(ref) - len(data) + 1, 256):
+                e = float(np.mean((ref[pos : pos + len(data) : 128, 0][:n_d] - d_sub) ** 2))
+                if e < best_e:
+                    best_e, best_p = e, pos
+            for pos in range(max(0, best_p - 256), min(len(ref) - len(data), best_p + 256) + 1):
+                e = float(np.mean((ref[pos : pos + len(data) : 128, 0][:n_d] - d_sub) ** 2))
+                if e < best_e:
+                    best_e, best_p = e, pos
+            return best_p
+
+        def sep2(wav_p: Path, _wd: Path) -> dict[str, np.ndarray]:
+            data, _ = sf.read(str(wav_p), dtype="float32", always_2d=True)
+            pos = _match_offset(data, mix2)
+            return {k: v[pos : pos + len(data)] for k, v in stems2.items()}
+
+        e_voc = pipeline.process_track(
+            src_path=src2,
+            out_data_dir=root2 / "data",
+            separate_fn=sep2,
+            model_name="stub",
+            clip_sec=14.0,
+            enable_year_lookup=False,
+        )
+        assert e_voc is not None
+        assert "vocals" in [s["instrument"] for s in e_voc["steps"]], f"Expected vocals in steps: {e_voc['steps']}"
+        assert e_voc["start_sec"] >= 28.0, f"Failed to escape instrumental break [12..28s]: landed at {e_voc['start_sec']}s"
+
+        # Verify genuinely 100% instrumental song does NOT get a fake silent 'vocals' step and caches cleanly
+        stems_inst = {**stems2, "vocals": np.zeros((n2, 2), dtype=np.float32)}
+        mix_inst = sum(stems_inst.values()).astype(np.float32)
+        src_inst = root2 / "Compositeur Test - Instrumental Pur.wav"
+        sf.write(str(src_inst), mix_inst, sr, subtype="PCM_16")
+        inst_calls = 0
+
+        def sep_inst(wav_p: Path, _wd: Path) -> dict[str, np.ndarray]:
+            nonlocal inst_calls
+            inst_calls += 1
+            data, _ = sf.read(str(wav_p), dtype="float32", always_2d=True)
+            pos = _match_offset(data, mix_inst)
+            return {k: v[pos : pos + len(data)] for k, v in stems_inst.items()}
+
+        e_inst = pipeline.process_track(
+            src_path=src_inst,
+            out_data_dir=root2 / "data_inst",
+            separate_fn=sep_inst,
+            model_name="stub",
+            clip_sec=14.0,
+            enable_year_lookup=False,
+        )
+        assert e_inst is not None
+        assert "vocals" not in [s["instrument"] for s in e_inst["steps"]], f"Fake silent vocals added: {e_inst['steps']}"
+        calls_after_1 = inst_calls
+        e_inst2 = pipeline.process_track(
+            src_path=src_inst,
+            out_data_dir=root2 / "data_inst",
+            separate_fn=sep_inst,
+            model_name="stub",
+            clip_sec=14.0,
+            enable_year_lookup=False,
+        )
+        assert e_inst2 == e_inst and inst_calls == calls_after_1, "Instrumental vocal_checked cache miss!"
+
+    print("OK — test_pipeline passed (chorus, vocal-guaranteed loop rescue, instrumental guard, vocal-breath align, ghost filter, order, seam weld, V12 studio DSP, zero-leak tags, cache, overrides).")
 
 
 if __name__ == "__main__":

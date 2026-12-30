@@ -50,6 +50,8 @@ SAMPLE_RATE = 44100
 PAD_SEC = 3.0
 PICKUP_SEARCH_SEC = 0.85
 LOOP_MARGIN_SEC = 0.25
+MIN_LOOP_VOCAL_DB = -14.5
+MIN_LOOP_VOCAL_ACTIVE = 0.45
 
 STEM_LABELS = {
     "drums": "Batterie",
@@ -390,23 +392,47 @@ def _distinct_repeat_score(diag_mean: np.ndarray, clip_units: int, max_repeats: 
     return scores
 
 
-def detect_best_segment(
+def _finalize_candidate(
+    stereo: np.ndarray,
+    sr: int,
+    start_sec: float,
+    end_sec: float,
+    bpm: int,
+    target_sec: float,
+) -> tuple[float, float, int]:
+    """Clamp duration, measure exact local loop period T, and phase-lock loop boundaries to +-1 ms."""
+    total_sec = len(stereo) / sr
+    dur = end_sec - start_sec
+    if dur < 7.5:
+        end_sec = min(total_sec, start_sec + target_sec)
+    elif dur > 20.0:
+        end_sec = start_sec + target_sec
+
+    start_sec, end_sec, local_bpm = find_exact_local_loop(stereo, sr, start_sec, end_sec - start_sec, target_sec=target_sec)
+    if local_bpm > 0:
+        bpm = local_bpm
+    start_sec, end_sec = refine_loop_boundaries(stereo, sr, start_sec, end_sec)
+    return round(start_sec, 4), round(end_sec, 4), bpm
+
+
+def detect_candidate_segments(
     stereo: np.ndarray,
     sr: int,
     target_sec: float = 16.0,
-) -> tuple[float, float, int]:
-    """Find the most recognizable, seamlessly loopable chorus aligned to true downbeats.
+    max_candidates: int = 6,
+) -> tuple[list[tuple[float, float, int]], np.ndarray]:
+    """Return ranked distinct chorus/section candidates + bar downbeat timestamps.
 
-    Combines beat-synchronous Chroma + MFCC self-similarity, distinct non-overlapping
-    chorus recurrence, Foote checkerboard section-boundary novelty (Verse -> Chorus entrance),
-    true downbeat phase detection, and harmonic loop-wrap closure.
+    Candidate #1 is refined immediately (exact beat-locked loop) and is bit-identical
+    to V12's top chorus selection. Candidates #2..#max_candidates are non-overlapping
+    distinct sections returned raw and refined lazily only if Candidate #1 lacks vocals.
 
     ponytail: pure librosa/numpy MIR heuristic (no external neural structure weights);
     known ceiling is free-tempo rubato chansons without steady meter -> override in overrides.json.
     """
     total_sec = len(stereo) / sr
     if total_sec <= target_sec + 3.0:
-        return 0.0, total_sec, 0
+        return [(0.0, total_sec, 0)], np.zeros(0, dtype=np.float32)
 
     mono_22k = librosa.resample(stereo.mean(axis=1), orig_sr=sr, target_sr=22050)
     sr_a = 22050
@@ -426,7 +452,7 @@ def detect_best_segment(
 
     if len(grid_frames) < 16:
         start = max(0.0, total_sec * 0.25)
-        return start, min(total_sec, start + target_sec), bpm
+        return [(start, min(total_sec, start + target_sec), bpm)], np.zeros(0, dtype=np.float32)
 
     chroma = librosa.feature.chroma_cqt(y=mono_22k, sr=sr_a, hop_length=hop)
     mfcc = librosa.feature.mfcc(y=mono_22k, sr=sr_a, n_mfcc=14, hop_length=hop)[1:]  # drop c0 loudness
@@ -445,7 +471,7 @@ def detect_best_segment(
     n = len(grid_frames) - 1
     if n < 12:
         start = max(0.0, total_sec * 0.25)
-        return start, min(total_sec, start + target_sec), bpm
+        return [(start, min(total_sec, start + target_sec), bpm)], np.zeros(0, dtype=np.float32)
 
     sync_chroma = np.zeros((chroma.shape[0], n), dtype=np.float32)
     sync_mfcc = np.zeros((mfcc.shape[0], n), dtype=np.float32)
@@ -497,6 +523,8 @@ def detect_best_segment(
         else:
             meter, downbeat_phase = 4, p4
 
+    downbeat_times = unit_starts[downbeat_phase::meter].astype(np.float32) if use_beats else unit_starts.astype(np.float32)
+
     # Section-boundary novelty + rising-energy transition score (Verse -> Chorus entrance!)
     half_w = max(4, 2 * meter)
     sec_nov = _normalize_01(_checkerboard_novelty(sim_comb, half_width=half_w))
@@ -524,6 +552,7 @@ def detect_best_segment(
 
     best_overall_score = -1.0
     best_range: tuple[float, float] | None = None
+    best_curve: tuple[np.ndarray, int] | None = None
 
     for clip_units in cand_lengths:
         m = n - clip_units + 1
@@ -592,24 +621,43 @@ def detect_best_segment(
             s_t = float(unit_starts[cand_i])
             e_t = float(unit_ends[min(n - 1, cand_i + clip_units - 1)])
             best_range = (s_t, e_t)
+            best_curve = (combined, clip_units)
 
-    if best_range is None:
+    if best_range is None or best_curve is None:
         start = max(0.0, total_sec * 0.25)
-        return round(start, 4), round(min(total_sec, start + target_sec), 4), bpm
+        return [(round(start, 4), round(min(total_sec, start + target_sec), 4), bpm)], downbeat_times
 
-    start_sec, end_sec = best_range
-    dur = end_sec - start_sec
-    if dur < 7.5:
-        end_sec = min(total_sec, start_sec + target_sec)
-    elif dur > 20.0:
-        end_sec = start_sec + target_sec
+    # Candidate #1 is finalized immediately (bit-identical to V12)
+    c1 = _finalize_candidate(stereo, sr, best_range[0], best_range[1], bpm, target_sec)
+    candidates: list[tuple[float, float, int]] = [c1]
 
-    # Refine exact physical loop period directly on local chorus (fixes 4:3 BPM, 3/4 waltz, accelerando!)
-    start_sec, end_sec, local_bpm = find_exact_local_loop(stereo, sr, start_sec, end_sec - start_sec, target_sec=target_sec)
-    if local_bpm > 0:
-        bpm = local_bpm
-    start_sec, end_sec = refine_loop_boundaries(stereo, sr, start_sec, end_sec)
-    return round(start_sec, 4), round(end_sec, 4), bpm
+    # Collect distinct non-overlapping fallback sections via greedy NMS (refined lazily only if #1 lacks vocals)
+    if max_candidates > 1:
+        curve, c_units = best_curve
+        scores = curve.copy()
+        min_sep = max(1, int(round(0.85 * c_units)))
+        top_i = int(np.argmax(scores))
+        scores[max(0, top_i - min_sep) : min(len(scores), top_i + min_sep + 1)] = -1.0
+        for _ in range(max_candidates - 1):
+            nxt_i = int(np.argmax(scores))
+            if float(scores[nxt_i]) <= 0.0:
+                break
+            s_t = float(unit_starts[nxt_i])
+            e_t = float(unit_ends[min(n - 1, nxt_i + c_units - 1)])
+            candidates.append((round(s_t, 4), round(e_t, 4), bpm))
+            scores[max(0, nxt_i - min_sep) : min(len(scores), nxt_i + min_sep + 1)] = -1.0
+
+    return candidates, downbeat_times
+
+
+def detect_best_segment(
+    stereo: np.ndarray,
+    sr: int,
+    target_sec: float = 16.0,
+) -> tuple[float, float, int]:
+    """Find the most recognizable, seamlessly loopable chorus aligned to true downbeats."""
+    cands, _ = detect_candidate_segments(stereo, sr, target_sec=target_sec, max_candidates=1)
+    return cands[0]
 
 
 def find_exact_local_loop(
@@ -987,7 +1035,13 @@ def select_and_order_stems(
         if best_inst:
             active.append(best_inst)
     if "vocals" in stems and "vocals" not in active and len(active) < 2:
-        active.append("vocals")
+        # Never force a ghost silent "Voix" step onto genuinely instrumental tracks
+        if stats["vocals"]["rel_db"] >= -22.0 and stats["vocals"]["active_frac"] >= 0.12:
+            active.append("vocals")
+        else:
+            other_insts = [k for k in stems if k != "vocals" and k not in active and stats[k]["rel_db"] >= -24.0]
+            if other_insts:
+                active.append(max(other_insts, key=lambda k: stats[k]["rms"]))
 
     # Cap at MAX_STEPS (5 = Bandle sweet spot):
     # If both guitar & piano qualified as moderate complementary rhythm layers (< -14.5 dB and
@@ -1322,10 +1376,75 @@ def make_ai_separator(
         arr = _to_arr(src)
         return _run_one(inst_sep, arr)
 
+    def _probe_vocal_stage(src: Any, _wd: Path) -> dict[str, np.ndarray]:
+        """Fast single-model vocal presence check (reuses already-loaded model 0, ~0.8s per clip)."""
+        return _run_one(vocal_seps[0], _to_arr(src))
+
     setattr(_run_vocal_stage, "_accepts_numpy", True)
+    setattr(_run_vocal_stage, "_probe_fn", _probe_vocal_stage if vocal_seps else None)
+    setattr(_probe_vocal_stage, "_accepts_numpy", True)
     setattr(_run_inst_stage, "_accepts_numpy", True)
     vocal_fn = _run_vocal_stage if vocal_seps else None
     return vocal_fn, _run_inst_stage
+
+
+def _loop_has_clear_vocals(voc_loop: np.ndarray, orig_loop: np.ndarray, sr: int) -> tuple[bool, dict[str, float]]:
+    full_rms = float(np.sqrt(np.mean(orig_loop**2)) + 1e-9)
+    st = analyze_stem(voc_loop, full_rms, sr)
+    ok = st["rel_db"] >= MIN_LOOP_VOCAL_DB and st["active_frac"] >= MIN_LOOP_VOCAL_ACTIVE
+    return ok, st
+
+
+def _find_sung_segment_from_vocals(
+    voc_scan: np.ndarray,
+    mix_scan: np.ndarray,
+    scan_start_sec: float,
+    sr: int,
+    target_sec: float,
+) -> tuple[float, float, dict[str, float]] | None:
+    """Locate the strongest sung window inside a pre-separated full-song vocal scan (250 ms blocks)."""
+    blk = max(1, int(round(sr * 0.25)))
+    n_blks = min(len(voc_scan), len(mix_scan)) // blk
+    win_blks = max(16, int(round(target_sec / 0.25)))
+    if n_blks < win_blks:
+        return None
+
+    v_p = np.mean(voc_scan[: n_blks * blk].reshape(n_blks, blk, -1) ** 2, axis=(1, 2))
+    m_p = np.mean(mix_scan[: n_blks * blk].reshape(n_blks, blk, -1) ** 2, axis=(1, 2))
+    v_rms_b = np.sqrt(v_p + 1e-12)
+
+    cs_v = np.concatenate([[0.0], np.cumsum(v_p)])
+    cs_m = np.concatenate([[0.0], np.cumsum(m_p)])
+    n_win = n_blks - win_blks + 1
+    win_v_rms = np.sqrt((cs_v[win_blks:] - cs_v[:-win_blks]) / win_blks + 1e-12)
+    win_m_rms = np.sqrt((cs_m[win_blks:] - cs_m[:-win_blks]) / win_blks + 1e-12)
+    win_rel_db = 20.0 * np.log10(win_v_rms / np.maximum(win_m_rms, 1e-9))
+
+    best_clear: tuple[float, int, float, float] | None = None
+    best_any: tuple[float, int, float, float] | None = None
+    m_p95 = float(np.percentile(win_m_rms, 95)) + 1e-9
+    for i in range(0, n_win, 2):  # 0.5s stride
+        m_rms = float(win_m_rms[i])
+        rel_db = float(win_rel_db[i])
+        floor = max(m_rms * (10.0 ** (-32.0 / 20.0)), 10.0 ** (-48.0 / 20.0))
+        act = float(np.mean(v_rms_b[i : i + win_blks] >= floor))
+        loud_n = min(1.0, m_rms / m_p95)
+        db_n = max(0.0, min(1.0, (rel_db + 20.0) / 16.0))
+        score = 0.40 * loud_n + 0.35 * act + 0.25 * db_n
+        if rel_db >= MIN_LOOP_VOCAL_DB and act >= MIN_LOOP_VOCAL_ACTIVE:
+            if best_clear is None or score > best_clear[0]:
+                best_clear = (score, i, rel_db, act)
+        elif rel_db >= STEM_THRESHOLDS["vocals"]["rel_db"] and act >= STEM_THRESHOLDS["vocals"]["active_frac"]:
+            if best_any is None or score > best_any[0]:
+                best_any = (score, i, rel_db, act)
+
+    pick = best_clear or best_any
+    if pick is None:
+        return None
+    _, best_i, best_db, best_act = pick
+    s_sec = scan_start_sec + best_i * 0.25
+    e_sec = s_sec + win_blks * 0.25
+    return s_sec, e_sec, {"rel_db": round(best_db, 2), "active_frac": round(best_act, 3)}
 
 
 def _fit_stereo(arr: np.ndarray, target_len: int) -> np.ndarray:
@@ -1369,7 +1488,19 @@ def _prepare_track_cpu(
             if existing.get("cache_key") == cache_key:
                 entry = existing["entry"]
                 needed = [s["file"] for s in entry["steps"]] + [entry["reveal"]]
-                if all((out_data_dir / rel).exists() for rel in needed):
+                # Recompute legacy cached tracks whose loop lacked clear vocals until vocal-checked
+                voc_st = existing.get("stem_stats", {}).get("vocals", {})
+                has_good_voc = (
+                    voc_st.get("rel_db", -99.0) >= MIN_LOOP_VOCAL_DB
+                    and voc_st.get("active_frac", 0.0) >= MIN_LOOP_VOCAL_ACTIVE
+                )
+                vocal_ok = (
+                    bool(existing.get("vocal_checked"))
+                    or has_good_voc
+                    or ("start_sec" in override)
+                    or ("order" in override)
+                )
+                if vocal_ok and all((out_data_dir / rel).exists() for rel in needed):
                     changed = False
                     if entry.get("artist") == "Inconnu":
                         fresh_meta = extract_metadata(src_path)
@@ -1419,13 +1550,17 @@ def _prepare_track_cpu(
     total_sec = len(stereo) / sr
 
     manual_window = "start_sec" in override
+    alt_candidates: list[tuple[float, float, int]] = []
+    downbeat_times = np.zeros(0, dtype=np.float32)
     if manual_window:
         start_sec = max(0.0, min(float(override["start_sec"]), max(0.0, total_sec - 5.0)))
         dur_ov = float(override.get("duration_sec", clip_sec))
         end_sec = min(total_sec, start_sec + dur_ov)
         bpm = 0
     else:
-        start_sec, end_sec, bpm = detect_best_segment(stereo, sr, target_sec=clip_sec)
+        cands, downbeat_times = detect_candidate_segments(stereo, sr, target_sec=clip_sec, max_candidates=6)
+        start_sec, end_sec, bpm = cands[0]
+        alt_candidates = cands[1:]
 
     pre_pad = PAD_SEC if manual_window else (PAD_SEC + PICKUP_SEARCH_SEC + 0.25)
     wide_start = max(0.0, start_sec - pre_pad)
@@ -1447,10 +1582,14 @@ def _prepare_track_cpu(
             "override": override,
             "quality_warning": quality_warning,
             "sr": sr,
+            "clip_sec": clip_sec,
             "bpm": bpm,
             "start_sec": start_sec,
             "end_sec": end_sec,
             "manual_window": manual_window,
+            "alt_candidates": alt_candidates,
+            "downbeat_times": downbeat_times,
+            "stereo": stereo,
             "wide_start": wide_start,
             "wide_end": wide_end,
             "wide_clip": wide_clip,
@@ -1465,16 +1604,22 @@ def _separate_track_gpu(
     vocal_separate_fn: Callable[[Any, Path], dict[str, np.ndarray]] | None,
     separate_fn: Callable[[Any, Path], dict[str, np.ndarray]],
 ) -> dict[str, Any]:
-    """Stage B (GPU thread): 2-stage AI separation + vocal pickup breath alignment."""
+    """Stage B (GPU thread): 2-stage AI separation, vocal-guaranteed loop rescue & pickup breath alignment."""
     sr = prep["sr"]
+    stereo = prep["stereo"]
+    total_sec = len(stereo) / sr
+    clip_sec = prep["clip_sec"]
     start_sec = prep["start_sec"]
     end_sec = prep["end_sec"]
-    loop_dur = end_sec - start_sec
+    bpm = prep["bpm"]
     manual_window = prep["manual_window"]
+    alt_candidates = prep["alt_candidates"]
+    downbeat_times = prep["downbeat_times"]
     wide_start = prep["wide_start"]
     wide_end = prep["wide_end"]
     wide_clip = prep["wide_clip"]
     clean_inst_padded: np.ndarray | None = None
+    vocal_switched = False
 
     with tempfile.TemporaryDirectory(prefix="bandle_gpu_") as td:
         tmp_dir = Path(td)
@@ -1488,12 +1633,112 @@ def _separate_track_gpu(
             sf.write(str(wav_p), arr, sr, subtype="FLOAT")
             return fn(wav_p, stems_dir)
 
+        def _find_vocal_replacement(orig_st: dict[str, float]) -> tuple[float, float, int] | None:
+            """Fast-probe alternate musical candidates, then full-song vocal scan if needed."""
+            probe_fn = getattr(vocal_separate_fn, "_probe_fn", None) or vocal_separate_fn or separate_fn
+            best_fb: tuple[float, float, float, float, int] | None = None  # (act, rel_db, cs, ce, cb)
+            orig_act = orig_st.get("active_frac", 0.0)
+
+            for idx_c, (raw_s, raw_e, raw_b) in enumerate(alt_candidates):
+                cs, ce, cb = _finalize_candidate(stereo, sr, raw_s, raw_e, raw_b, clip_sec)
+                i0, i1 = int(round(cs * sr)), int(round(ce * sr))
+                if i1 - i0 < sr * 4:
+                    continue
+                seg = stereo[i0:i1].copy()
+                p_out = _invoke(probe_fn, seg, f"probe_{idx_c}.wav")
+                if "vocals" not in p_out:
+                    continue
+                v_seg = _fit_stereo(p_out["vocals"], len(seg))
+                ok, st = _loop_has_clear_vocals(v_seg, seg, sr)
+                if ok:
+                    return cs, ce, cb
+                if (
+                    st["rel_db"] >= STEM_THRESHOLDS["vocals"]["rel_db"]
+                    and st["active_frac"] >= STEM_THRESHOLDS["vocals"]["active_frac"]
+                    and (best_fb is None or (st["active_frac"], st["rel_db"]) > (best_fb[0], best_fb[1]))
+                ):
+                    best_fb = (st["active_frac"], st["rel_db"], cs, ce, cb)
+
+            # All top chorus candidates lacked clear vocals -> run single-model scan across middle 84% of song
+            if total_sec > clip_sec + 6.0:
+                scan_s = max(0.0, total_sec * 0.08)
+                scan_e = min(total_sec, total_sec * 0.92)
+                s0_i, s1_i = int(round(scan_s * sr)), int(round(scan_e * sr))
+                if s1_i - s0_i > int(clip_sec * sr):
+                    scan_arr = stereo[s0_i:s1_i].copy()
+                    s_out = _invoke(probe_fn, scan_arr, "vocal_scan.wav")
+                    if "vocals" in s_out:
+                        voc_scan = _fit_stereo(s_out["vocals"], len(scan_arr))
+                        found = _find_sung_segment_from_vocals(voc_scan, scan_arr, scan_s, sr, clip_sec)
+                        if found is not None:
+                            rs, re_t, _ = found
+                            if len(downbeat_times) > 0:
+                                diffs = np.abs(downbeat_times - rs)
+                                j = int(np.argmin(diffs))
+                                if float(diffs[j]) <= 2.5:
+                                    shift_db = float(downbeat_times[j]) - rs
+                                    rs = max(0.0, float(downbeat_times[j]))
+                                    re_t = min(total_sec, re_t + shift_db)
+                            cs, ce, cb = _finalize_candidate(stereo, sr, rs, re_t, bpm, clip_sec)
+                            lo = max(0, int(round((cs - scan_s) * sr)))
+                            hi = min(len(voc_scan), int(round((ce - scan_s) * sr)))
+                            if hi - lo >= sr * 4:
+                                ok, st = _loop_has_clear_vocals(voc_scan[lo:hi], scan_arr[lo:hi], sr)
+                                if ok:
+                                    return cs, ce, cb
+                                if (
+                                    st["rel_db"] >= STEM_THRESHOLDS["vocals"]["rel_db"]
+                                    and st["active_frac"] >= STEM_THRESHOLDS["vocals"]["active_frac"]
+                                    and (best_fb is None or (st["active_frac"], st["rel_db"]) > (best_fb[0], best_fb[1]))
+                                ):
+                                    best_fb = (st["active_frac"], st["rel_db"], cs, ce, cb)
+                            # If local autocorrelation shortened the loop off the sung phrase, keep full sung window
+                            rs_b, re_b = refine_loop_boundaries(stereo, sr, rs, min(total_sec, re_t))
+                            lo2 = max(0, int(round((rs_b - scan_s) * sr)))
+                            hi2 = min(len(voc_scan), int(round((re_b - scan_s) * sr)))
+                            if hi2 - lo2 >= sr * 4:
+                                ok2, st2 = _loop_has_clear_vocals(voc_scan[lo2:hi2], scan_arr[lo2:hi2], sr)
+                                if ok2:
+                                    return round(rs_b, 4), round(re_b, 4), bpm
+                                if (
+                                    st2["rel_db"] >= STEM_THRESHOLDS["vocals"]["rel_db"]
+                                    and st2["active_frac"] >= STEM_THRESHOLDS["vocals"]["active_frac"]
+                                    and (best_fb is None or (st2["active_frac"], st2["rel_db"]) > (best_fb[0], best_fb[1]))
+                                ):
+                                    best_fb = (st2["active_frac"], st2["rel_db"], round(rs_b, 4), round(re_b, 4), bpm)
+
+            if best_fb is not None and best_fb[0] >= orig_act + 0.12:
+                return best_fb[2], best_fb[3], best_fb[4]
+            return None
+
         if vocal_separate_fn is not None:
             v_out = _invoke(vocal_separate_fn, wide_clip, "wide.wav")
             if "vocals" in v_out and "instrumental" in v_out:
                 voc_wide = _fit_stereo(v_out["vocals"], len(wide_clip))
                 inst_wide = _fit_stereo(v_out["instrumental"], len(wide_clip))
 
+                # Verify that the chosen chorus actually contains real singing; retry if instrumental break!
+                if not manual_window and total_sec > clip_sec + 3.0:
+                    l0 = max(0, int(round((start_sec - wide_start) * sr)))
+                    l1 = min(len(wide_clip), int(round((end_sec - wide_start) * sr)))
+                    voc_ok, voc_st = _loop_has_clear_vocals(voc_wide[l0:l1], wide_clip[l0:l1], sr)
+                    if not voc_ok:
+                        repl = _find_vocal_replacement(voc_st)
+                        if repl is not None:
+                            start_sec, end_sec, new_bpm = repl
+                            if new_bpm > 0:
+                                bpm = new_bpm
+                            pre_pad = PAD_SEC + PICKUP_SEARCH_SEC + 0.25
+                            wide_start = max(0.0, start_sec - pre_pad)
+                            wide_end = min(total_sec, end_sec + PAD_SEC)
+                            wide_clip = stereo[int(round(wide_start * sr)) : int(round(wide_end * sr))].copy()
+                            v_out2 = _invoke(vocal_separate_fn, wide_clip, "wide_voc.wav")
+                            if "vocals" in v_out2 and "instrumental" in v_out2:
+                                voc_wide = _fit_stereo(v_out2["vocals"], len(wide_clip))
+                                inst_wide = _fit_stereo(v_out2["instrumental"], len(wide_clip))
+                                vocal_switched = True
+
+                loop_dur = end_sec - start_sec
                 if not manual_window:
                     shift = align_loop_to_vocal_phrases(voc_wide, sr, start_sec - wide_start, loop_dur)
                     if shift < -0.01:
@@ -1519,8 +1764,26 @@ def _separate_track_gpu(
             pad_start = prep["pad_start_fallback"]
             padded_clip = prep["padded_fallback"]
             raw_stems = _invoke(separate_fn, padded_clip, "padded.wav")
+            if not manual_window and total_sec > clip_sec + 3.0 and "vocals" in raw_stems:
+                l0 = max(0, int(round((start_sec - pad_start) * sr)))
+                l1 = min(len(padded_clip), int(round((end_sec - pad_start) * sr)))
+                v_fit = _fit_stereo(raw_stems["vocals"], len(padded_clip))
+                voc_ok, voc_st = _loop_has_clear_vocals(v_fit[l0:l1], padded_clip[l0:l1], sr)
+                if not voc_ok:
+                    repl = _find_vocal_replacement(voc_st)
+                    if repl is not None:
+                        start_sec, end_sec, new_bpm = repl
+                        if new_bpm > 0:
+                            bpm = new_bpm
+                        pad_start = max(0.0, start_sec - PAD_SEC)
+                        pad_end = min(total_sec, end_sec + PAD_SEC)
+                        padded_clip = stereo[int(round(pad_start * sr)) : int(round(pad_end * sr))].copy()
+                        raw_stems = _invoke(separate_fn, padded_clip, "padded_voc.wav")
+                        vocal_switched = True
 
-    # Release large wide buffers from prep now that GPU stage is done
+    # Release large audio buffers from prep now that GPU stage is done
+    prep["bpm"] = bpm
+    prep["stereo"] = None
     prep["wide_clip"] = None
     prep["padded_fallback"] = None
 
@@ -1531,6 +1794,7 @@ def _separate_track_gpu(
         "padded_clip": padded_clip,
         "clean_inst_padded": clean_inst_padded,
         "raw_stems": raw_stems,
+        "vocal_switched": vocal_switched,
     }
 
 
@@ -1678,9 +1942,12 @@ def _export_track_cpu(
                 seam_welded=orig_welded,
             )
 
+    content_rev = hashlib.sha256(
+        f"{cache_key}:{round(start_sec, 3)}:{round(exact_len / sr, 3)}:{','.join(ordered)}".encode()
+    ).hexdigest()[:16]
     entry = {
         "id": track_id,
-        "rev": cache_key,
+        "rev": content_rev,
         "artist": meta["artist"],
         "title": meta["title"],
         "year": meta["year"],
@@ -1696,7 +1963,17 @@ def _export_track_cpu(
     }
     tmp_meta = meta_path.with_suffix(".json.tmp")
     tmp_meta.write_text(
-        json.dumps({"cache_key": cache_key, "entry": entry, "stem_stats": stem_stats}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {
+                "cache_key": cache_key,
+                "vocal_checked": True,
+                "vocal_switched": bool(gpu_out.get("vocal_switched")),
+                "entry": entry,
+                "stem_stats": stem_stats,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
     os.replace(tmp_meta, meta_path)
@@ -1841,7 +2118,7 @@ def main() -> int:
     idle_passes = 0
     pass_num = 0
 
-    def _finish_export(fut: Future[dict[str, Any]], idx: int, total: int, label: str, t0_gpu: float) -> None:
+    def _finish_export(fut: Future[dict[str, Any]], idx: int, total: int, label: str, t0_gpu: float, vocal_switched: bool = False) -> None:
         nonlocal errors, computed_total, last_ckpt_count
         try:
             entry = fut.result()
@@ -1850,9 +2127,10 @@ def main() -> int:
             dt = time.perf_counter() - t0_gpu
             chain = " -> ".join(s["instrument"] for s in entry["steps"])
             yr_tag = f" | {entry['year']}" if entry.get("year") else ""
+            fix_tag = " [vocal-fix]" if vocal_switched else ("" if any(s["instrument"] == "vocals" for s in entry["steps"]) else " [instrumental]")
             warn_tag = f" | ⚠️ {entry['quality_warning']}" if entry.get("quality_warning") else ""
             print(
-                f"[{idx:04d}/{total:04d}] {label} — {len(entry['steps'])} étapes ({chain}) | {entry['duration']}s @ {entry['start_sec']}s{yr_tag} ({dt:.1f}s){warn_tag}",
+                f"[{idx:04d}/{total:04d}] {label} — {len(entry['steps'])} étapes ({chain}) | {entry['duration']}s @ {entry['start_sec']}s{yr_tag} ({dt:.1f}s){fix_tag}{warn_tag}",
                 flush=True,
             )
             if computed_total - last_ckpt_count >= 25:
@@ -1897,7 +2175,7 @@ def main() -> int:
             total_n = len(files)
             # Sliding prefetch window of 4 items ahead on pre_pool + bounded 4 in-flight exports on post_pool
             pre_window: list[tuple[int, str, str, Future[tuple[str, Any]]]] = []
-            post_window: list[tuple[int, str, float, Future[dict[str, Any]]]] = []
+            post_window: list[tuple[int, str, float, Future[dict[str, Any]], bool]] = []
             q_pos = 0
 
             def _refill_pre() -> None:
@@ -1920,8 +2198,8 @@ def main() -> int:
 
             def _drain_post(max_in_flight: int) -> None:
                 while len(post_window) > max_in_flight:
-                    p_idx, p_lbl, p_t0, p_fut = post_window.pop(0)
-                    _finish_export(p_fut, p_idx, total_n, p_lbl, p_t0)
+                    p_idx, p_lbl, p_t0, p_fut, p_sw = post_window.pop(0)
+                    _finish_export(p_fut, p_idx, total_n, p_lbl, p_t0, vocal_switched=p_sw)
 
             _refill_pre()
             while pre_window:
@@ -1952,8 +2230,8 @@ def main() -> int:
 
                 # Drain any already-finished exports so progress prints smoothly
                 while post_window and post_window[0][3].done():
-                    p_idx, p_lbl, p_t0, p_fut = post_window.pop(0)
-                    _finish_export(p_fut, p_idx, total_n, p_lbl, p_t0)
+                    p_idx, p_lbl, p_t0, p_fut, p_sw = post_window.pop(0)
+                    _finish_export(p_fut, p_idx, total_n, p_lbl, p_t0, vocal_switched=p_sw)
                 _drain_post(3)
 
                 t0_gpu = time.perf_counter()
@@ -1965,7 +2243,7 @@ def main() -> int:
                     continue
 
                 exp_fut = post_pool.submit(_export_track_cpu, payload, gpu_out, args.out)
-                post_window.append((idx, label, t0_gpu, exp_fut))
+                post_window.append((idx, label, t0_gpu, exp_fut, bool(gpu_out.get("vocal_switched"))))
 
             _drain_post(0)
             cat_path = write_catalog(args.out, list(entries_by_id.values()))
