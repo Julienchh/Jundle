@@ -603,15 +603,18 @@
     });
   }
 
+  function markTrackSolved(trackId) {
+    if (!trackId || state.prefs.playedIds.includes(trackId)) return;
+    state.prefs.playedIds.push(trackId);
+    savePrefs();
+    renderHistoryStat();
+    if (state.adminOpen) renderAdminList();
+  }
+
   function startTrack(chosen, autoplay = false) {
     stopAudio();
     el.emptyCatalog.classList.add("hidden");
     el.gameArea.classList.remove("hidden");
-
-    if (!state.prefs.playedIds.includes(chosen.id)) {
-      state.prefs.playedIds.push(chosen.id);
-      savePrefs();
-    }
 
     state.round += 1;
     state.track = chosen;
@@ -662,6 +665,12 @@
       state.prefs.playedIds = state.prefs.playedIds.filter((id) => !poolIds.has(id));
       savePrefs();
       candidates = pool;
+    }
+
+    // Avoid immediately repeating the exact same skipped track when pressing "Suivant"
+    const curId = state.track ? state.track.id : null;
+    if (curId && candidates.length > 1) {
+      candidates = candidates.filter((t) => t.id !== curId);
     }
 
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
@@ -1044,6 +1053,7 @@
       b.addEventListener("click", () => {
         state.prefs.players[idx].score += pts;
         state.awardedThisRound = true;
+        if (state.track) markTrackSolved(state.track.id);
         savePrefs();
         renderPlayers();
         renderAwardButtons();
@@ -1093,6 +1103,7 @@
 
     if (chosen.id === target.id) {
       state.guesses.unshift({ status: "right", title: clean, artist: chosen.artist, label, badge: "Trouvé", trackId: chosen.id });
+      markTrackSolved(target.id);
       revealAnswer();
       return;
     }
@@ -1137,6 +1148,7 @@
         badge: "Trouvé",
         trackId: target.id,
       });
+      markTrackSolved(target.id);
       revealAnswer();
       return;
     }
