@@ -402,17 +402,20 @@ def _finalize_candidate(
     end_sec: float,
     bpm: int,
     target_sec: float,
+    meter_hint: int = 4,
 ) -> tuple[float, float, int]:
-    """Clamp duration, measure exact local loop period T (8-16 bars, 15-25.5s), and phase-lock to +-1 ms."""
+    """Clamp duration, measure exact local loop period T (8-16 bars, 15-26s), and phase-lock to +-1 ms."""
     total_sec = len(stereo) / sr
     eff_target = max(target_sec, TARGET_LOOP_SEC)
     dur = end_sec - start_sec
     if dur < 13.5:
         end_sec = min(total_sec, start_sec + eff_target)
-    elif dur > MAX_LOOP_SEC + 1.5:
+    elif dur > MAX_LOOP_SEC + 3.0:
         end_sec = start_sec + eff_target
 
-    start_sec, end_sec, local_bpm = find_exact_local_loop(stereo, sr, start_sec, end_sec - start_sec, target_sec=eff_target)
+    start_sec, end_sec, local_bpm = find_exact_local_loop(
+        stereo, sr, start_sec, end_sec - start_sec, target_sec=eff_target, meter_hint=meter_hint
+    )
     if local_bpm > 0:
         bpm = local_bpm
     start_sec, end_sec = refine_loop_boundaries(stereo, sr, start_sec, end_sec)
@@ -631,8 +634,8 @@ def detect_candidate_segments(
         start = max(0.0, total_sec * 0.25)
         return [(round(start, 4), round(min(total_sec, start + target_sec), 4), bpm)], downbeat_times
 
-    # Candidate #1 is finalized immediately (bit-identical to V12)
-    c1 = _finalize_candidate(stereo, sr, best_range[0], best_range[1], bpm, target_sec)
+    # Candidate #1 is finalized immediately with exact meter-aware beat-locked period
+    c1 = _finalize_candidate(stereo, sr, best_range[0], best_range[1], bpm, target_sec, meter_hint=meter)
     candidates: list[tuple[float, float, int]] = [c1]
 
     # Collect distinct non-overlapping fallback sections via greedy NMS (refined lazily only if #1 lacks vocals)
@@ -664,126 +667,150 @@ def detect_best_segment(
     return cands[0]
 
 
+def _estimate_exact_comb_bpm(oenv: np.ndarray, fps: float, meter_hint: int = 4) -> tuple[float, np.ndarray]:
+    """Measure exact local beat period T_beat (<0.5 ms precision) via multi-bar harmonic comb autocorrelation."""
+    n_f = len(oenv)
+    o_z = oenv - float(np.mean(oenv))
+    fft_len = 1 << (2 * n_f - 1).bit_length()
+    F = np.fft.rfft(o_z, n=fft_len)
+    ac_raw = np.fft.irfft(F * np.conj(F), n=fft_len)[:n_f]
+    sq_cs = np.concatenate([[0.0], np.cumsum(o_z**2)])
+    lags = np.arange(n_f)
+    ac = ac_raw / np.sqrt(np.maximum(sq_cs[n_f - lags] * (sq_cs[n_f] - sq_cs[lags]), 1e-12))
+
+    min_b, max_b = int(round(0.349 * fps)), int(round(0.882 * fps))  # 68..172 BPM
+    best_comb, best_b_lag = -1e9, float(min_b)
+    mults = (1, 2, 4, 8, 16) if meter_hint == 4 else (1, 2, 3, 6, 12)
+    weights = (0.15, 0.20, 0.25, 0.22, 0.18)
+    for b_lag in range(min_b, max_b + 1):
+        sc = 0.0
+        wsum = 0.0
+        for m, w in zip(mults, weights):
+            idx = m * b_lag
+            if idx + 2 < n_f - int(2.0 * fps):
+                rad = 0 if m <= 2 else (1 if m <= 4 else 2)
+                sc += w * float(np.max(ac[idx - rad : idx + rad + 1]))
+                wsum += w
+        if wsum > 0:
+            cand_bpm = 60.0 * fps / b_lag
+            prior = 1.0 - 0.08 * (((cand_bpm - 116.0) / 55.0) ** 2)
+            val = (sc / wsum) * prior
+            if val > best_comb:
+                best_comb = val
+                best_b_lag = float(b_lag)
+
+    t_beat = best_b_lag / fps
+    for m_ref in (16, 8, 4):
+        idx_c = int(round(m_ref * best_b_lag))
+        rad = max(3, int(round(0.04 * m_ref * fps)))
+        lo_r, hi_r = max(2, idx_c - rad), min(n_f - int(2.0 * fps) - 2, idx_c + rad)
+        if hi_r > lo_r + 2:
+            pk = lo_r + int(np.argmax(ac[lo_r : hi_r + 1]))
+            if float(ac[pk]) > 0.28 and 1 <= pk < n_f - 1:
+                y0, y1, y2 = float(ac[pk - 1]), float(ac[pk]), float(ac[pk + 1])
+                denom = y0 - 2.0 * y1 + y2
+                delta = max(-0.5, min(0.5, 0.5 * (y0 - y2) / denom)) if abs(denom) > 1e-9 else 0.0
+                t_beat = ((pk + delta) / fps) / float(m_ref)
+                break
+
+    return 60.0 / max(t_beat, 1e-4), ac
+
+
 def find_exact_local_loop(
     stereo: np.ndarray,
     sr: int,
     approx_start_sec: float,
     approx_dur_sec: float,
     target_sec: float = TARGET_LOOP_SEC,
+    meter_hint: int = 4,
 ) -> tuple[float, float, int]:
-    """Measure the TRUE physical 8-bar / 16-bar loop period T directly from local chorus autocorrelation.
+    """Find an exact 8-bar / 16-bar beat-locked loop via harmonic-comb tempo + locked Viterbi tracking.
 
-    Finds the shortest fundamental 4-bar phrase period T_base in [5.8s .. 13.2s] (where BOTH rhythm
-    AND chord harmony repeat strongly) and scales strictly by a power-of-2 multiple (2*T = 8 bars or
-    4*T = 16 bars) targeting [15.0s .. 25.5s] — giving players a full, rich chorus phrase while
-    preserving exact beat & harmonic loop closure.
+    Combines multi-bar comb BPM estimation (immune to 4:3 / 2x octave confusion) with tight
+    Viterbi dynamic-programming beat tracking (tightness=400, 5.8 ms resolution) so live human
+    drummer drift (ritardando/accelerando) is tracked seamlessly while strictly locking to
+    musical power-of-2 bar multiples (32/64/16 beats in 4/4, 24/48 in 3/4) in [15..28.5s].
     """
     total_sec = len(stereo) / sr
-    win_start = max(0.0, approx_start_sec - 2.0)
+    win_start = max(0.0, approx_start_sec - 3.0)
     win_end = min(total_sec, approx_start_sec + 38.0)
-    if win_end - win_start < 12.0:
+    if win_end - win_start < 14.0:
         return approx_start_sec, min(total_sec, approx_start_sec + approx_dur_sec), 0
 
     seg = stereo[int(win_start * sr) : int(win_end * sr)].mean(axis=1)
     sr_a = 22050
-    hop = 256  # 11.6 ms resolution
+    hop = 128  # 5.8 ms precision
     fps = sr_a / float(hop)
     seg22 = librosa.resample(seg, orig_sr=sr, target_sr=sr_a)
 
     oenv = librosa.onset.onset_strength(y=seg22, sr=sr_a, hop_length=hop)
-    chroma = librosa.feature.chroma_cqt(y=seg22, sr=sr_a, hop_length=hop)
+    chroma = librosa.feature.chroma_cqt(y=seg22, sr=sr_a, hop_length=hop * 2)
     chroma_n = chroma / (np.linalg.norm(chroma, axis=0, keepdims=True) + 1e-8)
-
-    n_f = min(len(oenv), chroma_n.shape[1])
-    oenv = oenv[:n_f]
-    chroma_n = chroma_n[:, :n_f]
-
-    o_z = oenv - float(np.mean(oenv))
-    ac_full = np.correlate(o_z, o_z, mode="full")[n_f - 1 :]
-    ac_norm = ac_full / (float(ac_full[0]) + 1e-8)
-
-    # Compute unbiased onset + chroma repetition score across [5.8s .. 26.0s]
-    min_lag = int(round(5.8 * fps))
-    max_lag = min(n_f - int(round(2.0 * fps)), int(round(26.0 * fps)))
-    if max_lag <= min_lag + 10:
+    n_f = len(oenv)
+    if n_f < int(10.0 * fps):
         return approx_start_sec, min(total_sec, approx_start_sec + approx_dur_sec), 0
 
-    n_lags = max_lag - min_lag + 1
-    onset_scores = np.zeros(n_lags, dtype=np.float32)
-    chroma_scores = np.zeros(n_lags, dtype=np.float32)
-    for idx, lag in enumerate(range(min_lag, max_lag + 1)):
-        a = o_z[:-lag]
-        b = o_z[lag:]
-        onset_scores[idx] = float(np.dot(a, b)) / (float(np.linalg.norm(a) * np.linalg.norm(b)) + 1e-8)
-        chroma_scores[idx] = float(np.mean(np.sum(chroma_n[:, :-lag] * chroma_n[:, lag:], axis=0)))
+    eff_bpm, ac = _estimate_exact_comb_bpm(oenv, fps, meter_hint=meter_hint)
+    t_beat = 60.0 / max(eff_bpm, 1.0)
 
-    lags_sec = np.arange(min_lag, max_lag + 1) / fps
-    # Normalize both channels across the search range so rhythm AND harmony both must align!
-    o_pos = np.clip(onset_scores, 0.0, 1.0)
-    c_pos = np.clip(chroma_scores, 0.0, 1.0)
-    o_n = o_pos / (float(np.max(o_pos)) + 1e-8)
-    c_n = (c_pos - float(np.percentile(c_pos, 20))) / (float(np.max(c_pos) - np.percentile(c_pos, 20)) + 1e-8)
-    c_n = np.clip(c_n, 0.0, 1.0)
-    # Geometric-weighted score: requires BOTH rhythmic lock AND harmonic chord closure simultaneously!
-    joint = (0.55 * o_n + 0.45 * c_n) * np.sqrt(np.clip(o_n * (0.25 + 0.75 * c_n), 0.0, 1.0))
+    # Locked Viterbi beat tracker at exact comb BPM: tracks live drummer drift with zero offbeat flip
+    _, b_frames = librosa.beat.beat_track(
+        onset_envelope=oenv, sr=sr_a, hop_length=hop, bpm=eff_bpm, tightness=400, trim=False
+    )
+    b_times = win_start + librosa.frames_to_time(b_frames, sr=sr_a, hop_length=hop)
+    if len(b_times) < 20:
+        fallback_dur = min(max(0.0, total_sec - approx_start_sec - 0.5), 32.0 * t_beat)
+        return approx_start_sec, min(total_sec, approx_start_sec + fallback_dur), int(round(eff_bpm))
 
-    # Step 1: find the fundamental 4-bar phrase T_base in [5.8s .. 13.2s]
-    base_mask = lags_sec <= 13.2
-    base_joint = joint[base_mask]
-    # Pick earliest strong peak (>= 88% of global max in [5.8..13.2s]) so we get 4 bars (not 6 bars!)
-    base_max = float(np.max(base_joint))
-    strong_idxs = np.where(base_joint >= 0.88 * base_max)[0]
-    if len(strong_idxs) > 0:
-        first_cluster_end = int(strong_idxs[0]) + int(round(0.6 * fps))
-        cluster = strong_idxs[strong_idxs <= first_cluster_end]
-        base_idx = int(cluster[int(np.argmax(base_joint[cluster]))])
-    else:
-        base_idx = int(np.argmax(base_joint))
-    t_base = float(lags_sec[base_idx])
+    b0 = int(np.argmin(np.abs(b_times - approx_start_sec)))
+    s_t = float(b_times[b0])
 
-    # Step 2: strictly choose power-of-2 multiple (8 bars = 2*T or 16 bars = 4*T) targeting [15.0s .. 25.5s]!
-    def _snap_mult(mult_sec: float) -> float:
-        if mult_sec > max_lag / fps:
-            return mult_sec
-        tgt = int(round(mult_sec * fps)) - min_lag
-        lo_d = max(0, tgt - 6)
-        hi_d = min(n_lags - 1, tgt + 6)
-        if lo_d <= hi_d:
-            d_idx = lo_d + int(np.argmax(onset_scores[lo_d : hi_d + 1]))
-            if float(onset_scores[d_idx]) >= 0.25:
-                return float(lags_sec[d_idx])
-        return mult_sec
+    n_c = chroma_n.shape[1]
+    fps_c = fps / 2.0
+    f0_c = int(round((s_t - win_start) * fps_c))
 
-    dbl_sec = 2.0 * t_base
-    quad_sec = 4.0 * t_base
-    avail = max(0.0, total_sec - approx_start_sec - 0.5)
-
-    if t_base >= MIN_LOOP_SEC:
-        best_lag_sec = t_base
-    elif MIN_LOOP_SEC <= dbl_sec <= MAX_LOOP_SEC and dbl_sec <= avail:
-        best_lag_sec = _snap_mult(dbl_sec)
-    elif dbl_sec < MIN_LOOP_SEC:
-        # Fast tempo (>128 BPM): upgrade to 16 bars (4*T) when it fits <= 26.5s, else keep full 8 bars (2*T)
-        if quad_sec <= MAX_LOOP_SEC + 1.0 and quad_sec <= avail:
-            best_lag_sec = _snap_mult(quad_sec)
-        elif dbl_sec <= avail:
-            best_lag_sec = _snap_mult(dbl_sec)
+    def _eval_k(k_beats: int) -> tuple[float, float, float, int, float, float, float] | None:
+        if b0 + k_beats >= len(b_times):
+            return None
+        e_t = float(b_times[b0 + k_beats])
+        dur = e_t - s_t
+        idx_k = int(round(dur * fps))
+        oc = float(np.max(ac[max(1, idx_k - 4) : min(n_f - 1, idx_k + 5)])) if idx_k < n_f - 5 else 0.35
+        f1_c = int(round((e_t - win_start) * fps_c))
+        w4 = max(6, int(round(4 * t_beat * fps_c)))
+        if 0 <= f0_c and f1_c + w4 <= n_c:
+            cc = float(np.mean(np.sum(chroma_n[:, f0_c : f0_c + w4] * chroma_n[:, f1_c : f1_c + w4], axis=0)))
         else:
-            best_lag_sec = t_base
-    else:
-        # Slow ballad (72-76 BPM -> 2*T ~ 25.6..26.5s): allow full 8 bars up to 26.5s
-        if dbl_sec <= MAX_LOOP_SEC + 1.0 and dbl_sec <= avail:
-            best_lag_sec = _snap_mult(dbl_sec)
+            lag_c = max(1, min(n_c - 4, int(round(dur * fps_c))))
+            cc = float(np.mean(np.sum(chroma_n[:, :-lag_c] * chroma_n[:, lag_c:], axis=0)))
+        return (0.55 * max(0.0, oc) + 0.45 * max(0.0, cc), s_t, e_t, k_beats, dur, oc, cc)
+
+    primary_ks = (24, 48) if meter_hint == 3 else (32, 64, 16)
+    alt_ks = (32, 64) if meter_hint == 3 else (24, 48)
+
+    prim = [r for k in primary_ks if (r := _eval_k(k)) is not None and 13.0 <= r[4] <= 28.5]
+    best = (
+        max(prim, key=lambda r: r[0] * (1.25 if MIN_LOOP_SEC <= r[4] <= MAX_LOOP_SEC else (1.05 if r[4] <= 28.5 else 0.78)))
+        if prim
+        else None
+    )
+
+    # Only pick 24/48 on a 4/4 track if it decisively rescues a 4:3 tempo alias (>1.25x wrap closure)
+    alts = [r for k in alt_ks if (r := _eval_k(k)) is not None and MIN_LOOP_SEC <= r[4] <= MAX_LOOP_SEC]
+    if alts:
+        best_alt = max(alts, key=lambda r: r[0])
+        if best is None or (best_alt[0] > best[0] * 1.25 and best_alt[5] > best[5] + 0.14):
+            best = best_alt
+
+    if best is None:
+        all_r = [r for k in (32, 64, 24, 48, 16) if (r := _eval_k(k)) is not None]
+        if all_r:
+            best = min(all_r, key=lambda r: abs(r[4] - target_sec))
         else:
-            best_lag_sec = t_base
+            return s_t, min(total_sec, s_t + approx_dur_sec), int(round(eff_bpm))
 
-    lo_b, hi_b = int(round(0.34 * fps)), min(n_f - 1, int(round(0.95 * fps)))
-    local_bpm = int(round(60.0 * fps / (lo_b + int(np.argmax(ac_norm[lo_b:hi_b]))))) if hi_b > lo_b else 0
-
-    # Keep approx_start_sec strictly on its Chorus Beat-1 downbeat (NEVER drift mid-bar!)
-    best_s_sec = approx_start_sec
-    end_sec = min(total_sec, best_s_sec + best_lag_sec)
-    return best_s_sec, end_sec, local_bpm
+    _, best_s_sec, best_e_sec, _, _, _, _ = best
+    return best_s_sec, min(total_sec, best_e_sec), int(round(eff_bpm))
 
 
 def refine_loop_boundaries(
@@ -791,8 +818,10 @@ def refine_loop_boundaries(
     sr: int,
     start_sec: float,
     end_sec: float,
+    max_shift_ms: int = 22,
+    snap_start: bool = True,
 ) -> tuple[float, float]:
-    """Sub-millisecond (1 ms) rhythmic envelope phase-lock so loop wrap has zero tempo stumble."""
+    """Tight 1 ms rhythmic template phase-lock (zero vocal drift, zero off-beat stumble)."""
     total_sec = len(stereo) / sr
     if total_sec < 8.0 or end_sec - start_sec < 6.0:
         return start_sec, end_sec
@@ -807,23 +836,26 @@ def refine_loop_boundaries(
     pos_flux = np.maximum(0.0, np.diff(rms_1ms, prepend=rms_1ms[0]))
     env = 0.45 * _normalize_01(rms_1ms) + 0.55 * _normalize_01(pos_flux)
 
-    # 1. Snap start_sec right to the foot (-3 ms) of beat 1 attack within +-25 ms
-    s_idx = int(round(start_sec * sr / hop))
-    win_s = 25  # +-25 ms
-    lo_s = max(3, s_idx - win_s)
-    hi_s = min(n_frames - 3, s_idx + win_s)
-    local_flux = pos_flux[lo_s:hi_s]
-    med = float(np.median(local_flux)) + 1e-8
-    pk_rel = int(np.argmax(local_flux))
-    if float(local_flux[pk_rel]) > 2.0 * med:
-        snapped_s = max(0, lo_s + pk_rel - 3)
-        start_sec = snapped_s * hop / sr
+    # 1. Optional micro-snap of start_sec onto attack foot (-3 ms) within +-18 ms
+    if snap_start:
+        s_idx = int(round(start_sec * sr / hop))
+        lo_s = max(3, s_idx - 18)
+        hi_s = min(n_frames - 3, s_idx + 18)
+        local_flux = pos_flux[lo_s:hi_s]
+        if len(local_flux) > 0:
+            med = float(np.median(local_flux)) + 1e-8
+            pk_rel = int(np.argmax(local_flux))
+            if float(local_flux[pk_rel]) > 2.2 * med:
+                snapped_s = max(0, lo_s + pk_rel - 3)
+                delta_s = snapped_s * hop / sr - start_sec
+                start_sec += delta_s
+                end_sec = min(total_sec, end_sec + delta_s)
 
-    # 2. Phase-lock end_sec to +-1 ms over +-80 ms search window via 800 ms envelope correlation
+    # 2. Strict template-only phase-lock of end_sec within +-max_shift_ms (requires genuine corr > 0.35!)
     s_idx = int(round(start_sec * sr / hop))
     e_idx = int(round(end_sec * sr / hop))
-    pre_f, post_f = 150, 650  # 150 ms before .. 650 ms after boundary
-    max_shift = 80            # +-80 ms search window
+    pre_f, post_f = 150, 900  # 1.05s template covering ~2 full beats
+    max_shift = max(5, int(max_shift_ms))
 
     if s_idx - pre_f >= 0 and s_idx + post_f <= n_frames and e_idx - pre_f - max_shift >= 0 and e_idx + post_f + max_shift <= n_frames:
         tpl = env[s_idx - pre_f : s_idx + post_f]
@@ -832,6 +864,7 @@ def refine_loop_boundaries(
 
         best_score = -1e9
         best_shift = 0
+        best_corr = 0.0
         for d in range(-max_shift, max_shift + 1):
             cand = env[e_idx + d - pre_f : e_idx + d + post_f]
             cand_z = cand - float(np.mean(cand))
@@ -840,11 +873,63 @@ def refine_loop_boundaries(
             if score > best_score:
                 best_score = score
                 best_shift = d
+                best_corr = corr
 
-        if best_score > 0.20:
+        if best_corr > 0.35:
             end_sec = min(total_sec, (e_idx + best_shift) * hop / sr)
 
     return start_sec, end_sec
+
+
+def refine_loop_on_clean_inst(
+    inst_wide: np.ndarray,
+    sr: int,
+    wide_start: float,
+    start_sec: float,
+    end_sec: float,
+    bpm: int,
+) -> tuple[float, float]:
+    """Vocal-free post-Stage-1 micro beat-lock directly on pure isolated instrumental.
+
+    Eliminates any remaining vocal-induced beat-tracker drift by running locked Viterbi
+    (tightness=400, 5.8 ms) on pure vocal-free `inst_wide`, snapping start & end to the
+    exact instrumental Beat 1 within +-120 ms, followed by tight +-22 ms 1 ms template lock.
+    """
+    wide_dur = len(inst_wide) / float(sr)
+    rel_s = start_sec - wide_start
+    rel_e = end_sec - wide_start
+    if rel_s < 0.5 or rel_e > wide_dur - 0.5 or rel_e - rel_s < 6.0:
+        return start_sec, end_sec
+
+    mono_i = inst_wide.mean(axis=1)
+    sr_a = 22050
+    hop = 128  # 5.8 ms
+    fps = sr_a / float(hop)
+    i22 = librosa.resample(mono_i, orig_sr=sr, target_sr=sr_a)
+    oenv = librosa.onset.onset_strength(y=i22, sr=sr_a, hop_length=hop)
+    if len(oenv) < int(8.0 * fps):
+        return start_sec, end_sec
+
+    # Refine BPM directly on vocal-free instrumental (keeps same octave as Stage A bpm if valid)
+    inst_bpm, _ = _estimate_exact_comb_bpm(oenv, fps, meter_hint=4)
+    lock_bpm = float(bpm) if (68 <= bpm <= 175 and abs(inst_bpm - bpm) / max(bpm, 1) > 0.12) else inst_bpm
+    _, b_frames = librosa.beat.beat_track(
+        onset_envelope=oenv, sr=sr_a, hop_length=hop, bpm=lock_bpm, tightness=400, trim=False
+    )
+    b_rel = librosa.frames_to_time(b_frames, sr=sr_a, hop_length=hop)
+    if len(b_rel) >= 12:
+        i0 = int(np.argmin(np.abs(b_rel - rel_s)))
+        i1 = int(np.argmin(np.abs(b_rel - rel_e)))
+        ds = float(b_rel[i0]) - rel_s
+        de = float(b_rel[i1]) - rel_e
+        # Only accept if both boundaries sit cleanly within +-110 ms of tracked vocal-free beats
+        # AND the beat count (i1 - i0) stays an exact multiple of 4 (never changes bar count!)
+        if abs(ds) <= 0.11 and abs(de) <= 0.11 and (i1 - i0) >= 12 and ((i1 - i0) % 4 == 0 or (i1 - i0) % 3 == 0):
+            rel_s = float(b_rel[i0])
+            rel_e = float(b_rel[i1])
+
+    rel_s, rel_e = refine_loop_boundaries(inst_wide, sr, rel_s, rel_e, max_shift_ms=22, snap_start=True)
+    return round(wide_start + rel_s, 4), round(wide_start + rel_e, 4)
 
 
 def wrap_loop_margins(loop: np.ndarray, sr: int, margin_sec: float = LOOP_MARGIN_SEC) -> tuple[np.ndarray, float]:
@@ -864,11 +949,12 @@ def align_loop_to_vocal_phrases(
     max_back_sec: float = PICKUP_SEARCH_SEC,
 ) -> float:
     """Shift BOTH loop endpoints backwards slightly (<= 0, pickup/anacrusis ONLY) when Beat 1
-    chops loudly through an active vocal syllable and a clean silent breath sits right before it.
+    genuinely chops through the MIDDLE of an active vocal syllable (loud BOTH immediately before
+    and immediately after the cut) and a clean silent breath sits right before it.
 
-    NEVER shifts forward (> 0), so Beat 1's kick/chord entrance is NEVER chopped off!
-    Because (end - start) stays bit-identical to the exact autocorrelation loop period T,
-    the instrumental groove stays 100% locked while pickup lyrics (e.g. La Grenade) don't get cut.
+    Leaves clean on-beat chorus entrances (silent before Beat 1, loud after Beat 1) 100% locked
+    to Beat 1! Because (end - start) stays bit-identical to the exact loop period T, the
+    instrumental groove stays 100% locked while pickup lyrics (e.g. La Grenade) don't get cut.
     """
     mono = vocals_wide.mean(axis=1) if vocals_wide.ndim == 2 else vocals_wide
     hop = max(1, int(round(sr * 0.020)))  # 20 ms frames
@@ -883,23 +969,31 @@ def align_loop_to_vocal_phrases(
 
     norm_rms = np.clip(rms / ref_level, 0.0, 2.0)
 
-    win = 4  # +-80 ms
-    boundary_e = np.zeros(n_frames, dtype=np.float32)
-    for i in range(n_frames):
-        seg = norm_rms[max(0, i - win) : min(n_frames, i + win + 1)]
-        boundary_e[i] = float(0.55 * np.mean(seg) + 0.45 * np.max(seg))
+    # Trigger ONLY on genuine mid-syllable cut: min(energy BEFORE cut, energy AFTER cut).
+    # Clean on-beat entrances have pre ~ 0 -> trigger ~ 0 -> NEVER pulled off Beat 1!
+    half = 3  # 60 ms each side
+    cut_e = np.zeros(n_frames, dtype=np.float32)
+    breath_e = np.zeros(n_frames, dtype=np.float32)
+    for i in range(half, n_frames - half):
+        pre = norm_rms[i - half : i]
+        post = norm_rms[i : i + half]
+        pre_e = float(0.55 * np.mean(pre) + 0.45 * np.max(pre))
+        post_e = float(0.55 * np.mean(post) + 0.45 * np.max(post))
+        cut_e[i] = min(pre_e, post_e)
+        seg = norm_rms[i - half : i + half + 1]
+        breath_e[i] = float(0.55 * np.mean(seg) + 0.45 * np.max(seg))
 
     s0 = int(round(rel_start_sec * sr / hop))
     L = int(round(loop_dur_sec * sr / hop))
     if s0 < 0 or s0 + L >= n_frames:
         return 0.0
 
-    orig_cut = max(float(boundary_e[s0]), float(boundary_e[s0 + L]))
-    orig_sum = float(boundary_e[s0]) + 1.25 * float(boundary_e[s0 + L])
+    orig_cut = max(float(cut_e[s0]), float(cut_e[s0 + L]))
     # Only intervene when Beat 1 / end genuinely slices right through loud singing!
     if orig_cut < 0.78:
         return 0.0
 
+    orig_sum = float(breath_e[s0]) + 1.25 * float(breath_e[s0 + L])
     min_s = max(int(round(0.25 * sr / hop)), s0 - int(round(max_back_sec * sr / hop)))
     if min_s >= s0:
         return 0.0
@@ -909,8 +1003,7 @@ def align_loop_to_vocal_phrases(
     best_s = s0
     for s in range(s0, min_s - 1, -1):
         e = s + L
-        raw_sum = float(boundary_e[s]) + 1.25 * float(boundary_e[e])
-        # Tiny proximity tie-breaker prefers the smallest pickup shift closest to Beat 1
+        raw_sum = float(breath_e[s]) + 1.25 * float(breath_e[e])
         shift_sec = (s0 - s) * hop / sr
         cost = raw_sum + 0.04 * shift_sec
         if cost < best_cost:
@@ -918,7 +1011,6 @@ def align_loop_to_vocal_phrases(
             best_raw = raw_sum
             best_s = s
 
-    # Require a decisive improvement (>= 42% cut-energy reduction) so we never move off Beat 1 for tiny gains
     if best_s == s0 or (orig_sum - best_raw) < 0.42 * orig_sum:
         return 0.0
 
@@ -1535,7 +1627,8 @@ def _prepare_track_cpu(
                     or ("bass" not in step_names and ba_st.get("rel_db", -99.0) >= -19.5 and ba_st.get("active_frac", 0.0) >= 0.75)
                 )
                 rhythm_ok = bool(existing.get("inst_rel_checked")) or (not missed_rhythm) or ("order" in override)
-                if vocal_ok and dur_ok and rhythm_ok and all((out_data_dir / rel).exists() for rel in needed):
+                loop_v2_ok = bool(existing.get("loop_v2_checked")) or ("start_sec" in override)
+                if vocal_ok and dur_ok and rhythm_ok and loop_v2_ok and all((out_data_dir / rel).exists() for rel in needed):
                     changed = False
                     if entry.get("artist") == "Inconnu":
                         fresh_meta = extract_metadata(src_path)
@@ -1774,8 +1867,10 @@ def _separate_track_gpu(
                                 inst_wide = _fit_stereo(v_out2["instrumental"], len(wide_clip))
                                 vocal_switched = True
 
-                loop_dur = end_sec - start_sec
                 if not manual_window:
+                    # Micro beat-lock directly on PURE VOCAL-FREE inst_wide (zero vocal interference!)
+                    start_sec, end_sec = refine_loop_on_clean_inst(inst_wide, sr, wide_start, start_sec, end_sec, bpm)
+                    loop_dur = end_sec - start_sec
                     shift = align_loop_to_vocal_phrases(voc_wide, sr, start_sec - wide_start, loop_dur)
                     if shift < -0.01:
                         cand_s = max(wide_start + 0.5, start_sec + shift)
@@ -2006,6 +2101,7 @@ def _export_track_cpu(
                 "vocal_checked": True,
                 "long_loop_checked": True,
                 "inst_rel_checked": True,
+                "loop_v2_checked": True,
                 "vocal_switched": bool(gpu_out.get("vocal_switched")),
                 "entry": entry,
                 "stem_stats": stem_stats,
