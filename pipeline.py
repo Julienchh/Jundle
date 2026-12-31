@@ -239,21 +239,31 @@ def lookup_itunes_metadata(
                     result["title"] = title
 
         na, nt = _norm_lookup(artist), _norm_lookup(title)
-        a_last = na.split()[-1] if na else ""
-        t_toks = {w for w in nt.split() if len(w) >= 3}
+        a_toks = {w for w in na.split() if len(w) >= 2 or w.isdigit()} or set(na.split())
+        t_toks = {w for w in nt.split() if len(w) >= 2 or w.isdigit()} or set(nt.split())
         years: list[int] = []
         for item in results:
             ia = _norm_lookup(item.get("artistName", ""))
             it = _norm_lookup(item.get("trackName", ""))
+            ic = _norm_lookup(item.get("collectionName", ""))
+            if any(bad in f"{ia} {ic}" for bad in ("karaoke", "tribute", "made famous", "instrumental cover")):
+                continue
             rd = str(item.get("releaseDate", ""))
             if len(rd) < 4 or not rd[:4].isdigit():
                 continue
             yr = int(rd[:4])
             if not (1920 <= yr <= 2027):
                 continue
-            artist_ok = (na and (na in ia or ia in na)) or (len(a_last) >= 4 and a_last in ia.split())
-            it_toks = set(it.split())
-            title_ok = (nt and (nt in it or it in nt)) or (len(t_toks) >= 2 and t_toks.issubset(it_toks))
+            ia_toks = {w for w in ia.split() if len(w) >= 2 or w.isdigit()} or set(ia.split())
+            artist_ok = bool(na and ia) and (
+                na == ia or na in ia or ia in na
+                or (a_toks and ia_toks and len(a_toks & ia_toks) / min(len(a_toks), len(ia_toks)) >= 0.66)
+            )
+            it_toks = {w for w in it.split() if len(w) >= 2 or w.isdigit()} or set(it.split())
+            title_ok = bool(nt and it) and (
+                nt == it or (len(nt) >= 5 and (nt in it or it in nt))
+                or (t_toks and it_toks and len(t_toks & it_toks) / len(t_toks) >= 0.80)
+            )
             if artist_ok and title_ok:
                 years.append(yr)
         if years:
@@ -277,10 +287,11 @@ def lookup_itunes_metadata(
 
 
 def extract_metadata(path: Path) -> dict[str, Any]:
-    """Read artist/title/year from audio tags with smart filename cleanup & tracklist fallback."""
+    """Read artist/title/year preferring curated '<Artist> - <Title>' filenames over noisy YouTube ID3 tags."""
     artist = ""
     title = ""
     year: int | None = None
+    is_yt_file = bool(re.search(r"\[[A-Za-z0-9_-]{8,16}\]\s*$", path.stem))
 
     try:
         audio = mutagen.File(str(path), easy=True)
@@ -299,26 +310,46 @@ def extract_metadata(path: Path) -> dict[str, Any]:
     except Exception:
         pass
 
-    if not artist or not title:
-        cleaned_stem = clean_text(path.stem)
-        # Try clean separators: " - ", " – ", " — ", " | ", " _ "
-        parts = SEPARATOR_RE.split(cleaned_stem, maxsplit=1)
-        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-            artist = artist or clean_text(parts[0])
-            title = title or clean_text(parts[1])
-        elif "_" in cleaned_stem and cleaned_stem.count("_") == 1:
-            fa, ft = cleaned_stem.split("_", 1)
-            if len(fa.strip()) >= 2 and len(ft.strip()) >= 2:
-                artist = artist or clean_text(fa)
-                title = title or clean_text(ft)
+    # Parse clean filename stem (strip trailing [yt_id] first so separator split stays exact)
+    raw_stem = re.sub(r"\s*\[[A-Za-z0-9_-]{8,16}\]\s*$", "", path.stem).strip()
+    fn_artist, fn_title = "", ""
+    parts = SEPARATOR_RE.split(raw_stem, maxsplit=1)
+    if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+        fn_artist = clean_text(parts[0])
+        fn_title = clean_text(parts[1])
+    elif "_" in raw_stem and raw_stem.count("_") == 1:
+        fa, ft = raw_stem.split("_", 1)
+        if len(fa.strip()) >= 2 and len(ft.strip()) >= 2:
+            fn_artist = clean_text(fa)
+            fn_title = clean_text(ft)
+
+    # When downloaded from YouTube or organized in an artist subfolder, '<Artist> - <Title>' filename
+    # beats noisy YouTube uploader ID3 tags (e.g. 'BrunoPelletier1' + 'Artist - Title (Clip Officiel)').
+    parent_norm = _norm_lookup(path.parent.name)
+    fn_norm = _norm_lookup(fn_artist)
+    folder_confirms_fn = bool(
+        fn_artist and parent_norm and parent_norm not in ("inputs", "music", "audio")
+        and (
+            fn_norm == parent_norm
+            or fn_norm.replace(" ", "") == parent_norm.replace(" ", "")
+            or (set(fn_norm.split()) and len(set(fn_norm.split()) & set(parent_norm.split())) >= min(2, len(fn_norm.split())))
+        )
+    )
+    if fn_artist and fn_title and (folder_confirms_fn or is_yt_file or not artist or not title):
+        artist, title = fn_artist, fn_title
+    elif not artist or not title:
+        cleaned_stem = clean_text(raw_stem)
+        known = match_known_track(cleaned_stem)
+        if known:
+            artist = artist or known[0]
+            title = title or known[1]
         else:
-            known = match_known_track(cleaned_stem)
-            if known:
-                artist = artist or known[0]
-                title = title or known[1]
-            else:
-                title = title or cleaned_stem
-                artist = artist or "Inconnu"
+            title = title or cleaned_stem
+            artist = artist or "Inconnu"
+
+    # Strip YouTube upload date from ID3 so online lookup supplies the true release year
+    if is_yt_file:
+        year = None
 
     decade = f"{(year // 10) * 10}s" if year else None
     return {"artist": artist, "title": title, "year": year, "decade": decade}

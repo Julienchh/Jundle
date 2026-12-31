@@ -15,6 +15,7 @@ import mimetypes
 import os
 import queue
 import re
+import secrets
 import signal
 import sys
 import threading
@@ -63,6 +64,7 @@ class LiveHub:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._boot_id: str = secrets.token_hex(4)
         self._state: dict | None = None
         self._updated_mono: float = 0.0
         self._seq: int = 0
@@ -70,7 +72,7 @@ class LiveHub:
 
     def _serialize(self, state: dict | None, updated_mono: float, seq: int) -> str:
         age_ms = max(0, int((time.monotonic() - updated_mono) * 1000)) if state is not None else 0
-        payload = {"seq": seq, "ageMs": age_ms, "state": state}
+        payload = {"bootId": self._boot_id, "seq": seq, "ageMs": age_ms, "state": state}
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
     def snapshot_json(self) -> str:
@@ -268,7 +270,8 @@ def make_handler(hub: LiveHub, *, public_only: bool):
                         msg = q.get(timeout=SSE_HEARTBEAT_SEC)
                         self.wfile.write(f"data: {msg}\n\n".encode("utf-8"))
                     except queue.Empty:
-                        self.wfile.write(b": keepalive\n\n")
+                        # Named 'ping' event so EventSource clients can detect zombie/half-open sockets
+                        self.wfile.write(b"event: ping\ndata: {}\n\n")
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass

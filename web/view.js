@@ -57,7 +57,9 @@
     scoresList: $("v-scores-list"),
   };
 
+  let lastBootId = null;
   let lastSeq = -1;
+  let lastHeartbeatMs = performance.now();
   let current = null;
   let anchorPerfMs = 0;
   let anchorPosSec = 0;
@@ -299,12 +301,27 @@
 
   function applyEnvelope(envelope) {
     if (!envelope || typeof envelope !== "object") return;
+    lastHeartbeatMs = performance.now();
+    // Reset sequence counter whenever the server restarts (new bootId) so /view never freezes
+    if (envelope.bootId && envelope.bootId !== lastBootId) {
+      lastBootId = envelope.bootId;
+      lastSeq = -1;
+    }
     if (typeof envelope.seq === "number" && envelope.seq < lastSeq) return;
     if (typeof envelope.seq === "number") lastSeq = envelope.seq;
     renderState(envelope.state || null, envelope.ageMs || 0);
   }
 
-  // Live SSE subscription with automatic reconnect
+  function fetchSnapshot() {
+    return fetch("/api/state", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) applyEnvelope(data);
+      })
+      .catch(() => {});
+  }
+
+  // Live SSE subscription with automatic reconnect & zombie-socket watchdog
   let es = null;
 
   function connectEvents() {
@@ -312,7 +329,14 @@
     setConnStatus(false, "Connexion");
     es = new EventSource("/api/events");
 
-    es.onopen = () => setConnStatus(true, "En direct");
+    es.onopen = () => {
+      lastHeartbeatMs = performance.now();
+      setConnStatus(true, "En direct");
+    };
+    es.addEventListener("ping", () => {
+      lastHeartbeatMs = performance.now();
+      setConnStatus(true, "En direct");
+    });
     es.onmessage = (ev) => {
       setConnStatus(true, "En direct");
       try {
@@ -324,6 +348,17 @@
     };
   }
 
+  // Watchdog: recover automatically from half-open Cloudflare/Wi-Fi SSE sockets or tab sleep
+  setInterval(() => {
+    const staleMs = performance.now() - lastHeartbeatMs;
+    if (!es || es.readyState !== EventSource.OPEN || staleMs > 45000) {
+      fetchSnapshot();
+      if (!es || es.readyState === EventSource.CLOSED || staleMs > 45000) {
+        connectEvents();
+      }
+    }
+  }, 15000);
+
   // Keep car screen / mounted tablet awake when supported
   let wakeLock = null;
   async function requestWakeLock() {
@@ -334,17 +369,24 @@
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) requestWakeLock();
+    if (!document.hidden) {
+      requestWakeLock();
+      fetchSnapshot();
+      if (!es || es.readyState !== EventSource.OPEN || performance.now() - lastHeartbeatMs > 30000) {
+        connectEvents();
+      }
+    }
+  });
+  window.addEventListener("online", () => {
+    fetchSnapshot();
+    connectEvents();
   });
   window.addEventListener("pointerdown", () => {
     if (!wakeLock) requestWakeLock();
   }, { passive: true });
 
   // Initial state fetch (instant first paint even before SSE handshake settles)
-  fetch("/api/state", { cache: "no-store" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((data) => { if (data) applyEnvelope(data); })
-    .catch(() => {});
+  fetchSnapshot();
 
   connectEvents();
   requestWakeLock();

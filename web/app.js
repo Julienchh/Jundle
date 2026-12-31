@@ -2243,13 +2243,17 @@
         label: unlocked ? s.label : `Piste ${idx + 1}`,
       };
     });
+    const rawDur = Number(activeLoopDur || t.duration || 16);
+    const safeDur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 16;
+    const rawPos = Number(currentPlaybackOffset());
+    const safePos = Number.isFinite(rawPos) && rawPos >= 0 ? rawPos : 0;
     const payload = {
       active: true,
       round: state.round,
       year: (state.prefs.showYear || state.revealed) ? (t.year || null) : null,
       clues: activeCluesForTrack(t),
-      duration: Number((activeLoopDur || t.duration || 16).toFixed(2)),
-      playbackPos: Number(currentPlaybackOffset().toFixed(2)),
+      duration: Number(safeDur.toFixed(2)),
+      playbackPos: Number(safePos.toFixed(2)),
       isPlaying: state.isPlaying,
       unlockedStep: state.unlockedStep,
       playingStep: state.playingStep,
@@ -2290,13 +2294,20 @@
   }
 
   async function pushLiveState() {
-    if (!navigator.onLine) return;
+    let ctrl = null;
+    let timer = 0;
     try {
+      const body = JSON.stringify(buildLivePayload());
+      if (typeof AbortController !== "undefined") {
+        ctrl = new AbortController();
+        timer = setTimeout(() => ctrl.abort(), 4500);
+      }
       const res = await fetch(LIVE_API, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildLivePayload()),
+        body,
         keepalive: true,
+        signal: ctrl ? ctrl.signal : undefined,
       });
       if (!res.ok) return;
       const data = await res.json();
@@ -2305,6 +2316,8 @@
       }
     } catch {
       // Silently ignored when running offline or on a static-only server
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -2317,8 +2330,12 @@
   }
 
   setInterval(() => {
-    if (state.track && navigator.onLine && !document.hidden) pushLiveState();
+    if (state.track && !document.hidden) pushLiveState();
   }, 15000);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.track) scheduleBroadcast();
+  });
 
   window.addEventListener("online", () => {
     updateNetworkBadge();
