@@ -426,13 +426,13 @@
 /* Compact automotive landscape displays (e.g. 1024x600) */
 @media (min-width: 860px) and (max-height: 680px) {
   .v-stage {
-    padding: 16px 24px;
+    padding: 14px 24px;
     gap: 16px;
   }
 
   .v-hero-card {
-    padding: 20px 24px;
-    gap: 12px;
+    padding: 18px 24px;
+    gap: 10px;
   }
 
   .v-turntable {
@@ -447,5 +447,93 @@
   .v-step-row {
     min-height: 44px;
     font-size: 15px;
+  }
+
+  .v-legend {
+    padding: 7px 20px;
+    font-size: 11px;
+  }
+}
+
+/* Bottom badge legend bar for big screens (/view) */
+.v-legend {
+  flex-shrink: 0;
+  padding: 9px 24px;
+  background-color: var(--bg-deep);
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.v-legend-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.v-legend-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-right: 2px;
+}
+
+.v-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.v-lg-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-sm);
+  background-color: var(--surface);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.v-lg-tag.clue-tier-culte {
+  color: var(--accent);
+  border-color: rgba(232, 100, 64, 0.34);
+  background-color: rgba(232, 100, 64, 0.09);
+}
+
+.v-lg-tag.clue-tier-hit,
+.v-lg-tag.clue-rank-top1 {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+
+.v-lg-tag.clue-tier-pepite {
+  color: var(--text-muted);
+}
+
+.v-legend-sep {
+  width: 1px;
+  height: 14px;
+  background-color: var(--hairline-strong);
+}
+
+@media (max-width: 859px) {
+  .v-legend {
+    padding: 10px 16px;
+    justify-content: flex-start;
+  }
+
+  .v-legend-sep {
+    display: none;
   }
 }
