@@ -1372,6 +1372,14 @@
     return clues;
   }
 
+  const POPULARITY_LEVELS = { culte: 4, hit: 3, connu: 2, pepite: 1 };
+  const ARTIST_RANK_SHORT = {
+    top1: "N°1 artiste",
+    top3: "Top 3 artiste",
+    top10: "Top 10 artiste",
+    deep: "Hors Top 10",
+  };
+
   function renderClueStrip(track) {
     if (!el.clueStrip) return;
     const clues = activeCluesForTrack(track);
@@ -1382,11 +1390,14 @@
     }
     el.clueStrip.innerHTML = clues.map((c) => {
       if (c.kind === "popularity") {
-        const pref = c.prefix ? `<span class="clue-prefix">${escapeHtml(c.prefix)} ·</span>` : "";
-        return `<span class="clue-pill clue-tier-${escapeHtml(c.key)}">${pref}<span>${escapeHtml(c.label)}</span></span>`;
+        const lvl = POPULARITY_LEVELS[c.key] || 2;
+        let bars = "";
+        for (let i = 1; i <= 4; i++) bars += `<i class="${i <= lvl ? "on" : ""}"></i>`;
+        return `<span class="clue-pill clue-tier-${escapeHtml(c.key)}"><span class="pop-meter pop-${escapeHtml(c.key)}" aria-hidden="true">${bars}</span><span>${escapeHtml(c.label)}</span></span>`;
       }
       if (c.kind === "artist_rank") {
-        return `<span class="clue-pill clue-rank-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+        const dot = c.key === "top1" ? '<span class="dot accent" aria-hidden="true"></span>' : "";
+        return `<span class="clue-pill clue-rank-${escapeHtml(c.key)}">${dot}<span>${escapeHtml(ARTIST_RANK_SHORT[c.key] || c.label)}</span></span>`;
       }
       return `<span class="clue-pill clue-snep"><span class="cert-dot cert-${escapeHtml(c.key)}" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></span>`;
     }).join("");

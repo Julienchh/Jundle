@@ -39,7 +39,7 @@
 }
 
 .v-year {
-  font-size: 15px;
+  font-size: 17px;
   line-height: 20px;
   font-weight: 500;
   color: var(--text);
@@ -47,7 +47,7 @@
   border: 1px solid var(--hairline-strong);
   box-shadow: var(--top-highlight);
   border-radius: var(--r-ctrl);
-  padding: 4px 12px;
+  padding: 6px 14px;
 }
 
 /* Standby screen */
@@ -185,18 +185,73 @@
   color: var(--text-secondary);
 }
 
+/* Self-explanatory studio clue cards (readable from the back seat) */
 .v-clues {
+  width: 100%;
+  max-width: 540px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  background-color: var(--bg-deep);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--top-highlight);
+}
+
+.v-clue-cell {
+  padding: 12px 16px;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.v-clue-cell + .v-clue-cell {
+  border-left: 1px solid var(--hairline);
+}
+
+.v-clue-kicker {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.v-clue-val {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
 }
 
-.v-clue-pill {
-  height: 30px;
-  padding: 0 12px;
-  font-size: 13px;
+.v-clue-val.is-culte {
+  color: var(--accent);
+}
+
+.v-clue-val.is-rare {
+  color: var(--text-secondary);
+}
+
+.v-clue-val .pop-meter {
+  height: 14px;
+  gap: 3px;
+}
+
+.v-clue-val .pop-meter i {
+  width: 3px;
+}
+
+.v-clue-val .cert-dot {
+  width: 10px;
+  height: 10px;
 }
 
 /* Loop scrubber */
@@ -449,91 +504,106 @@
     font-size: 15px;
   }
 
+  .v-clue-cell {
+    padding: 8px 12px;
+  }
+
+  .v-clue-val {
+    font-size: 15px;
+  }
+
   .v-legend {
-    padding: 7px 20px;
-    font-size: 11px;
+    padding: 8px 20px;
+    font-size: 12px;
+    gap: 8px 14px;
   }
 }
 
-/* Bottom badge legend bar for big screens (/view) */
+/* Clean, readable single-line legend bar on car/widescreen display (/view) */
 .v-legend {
   flex-shrink: 0;
-  padding: 9px 24px;
+  padding: 10px 28px;
   background-color: var(--bg-deep);
   border-top: 1px solid var(--hairline);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px 16px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-muted);
+  gap: 8px 20px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
 }
 
 .v-legend-group {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 8px;
 }
 
 .v-legend-label {
   font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-secondary);
-  margin-right: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-right: 4px;
 }
 
 .v-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.v-lg-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--r-sm);
-  background-color: var(--surface);
-  border: 1px solid var(--hairline);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.v-lg-tag.clue-tier-culte {
+.v-legend-item.is-culte {
   color: var(--accent);
-  border-color: rgba(232, 100, 64, 0.34);
-  background-color: rgba(232, 100, 64, 0.09);
 }
 
-.v-lg-tag.clue-tier-hit,
-.v-lg-tag.clue-rank-top1 {
-  color: var(--text);
-  border-color: var(--hairline-strong);
+.v-legend-item.is-muted {
+  color: var(--text-secondary);
+  font-weight: 400;
 }
 
-.v-lg-tag.clue-tier-pepite {
-  color: var(--text-muted);
+.v-legend-dot {
+  color: rgba(239, 233, 222, 0.25);
+  user-select: none;
 }
 
 .v-legend-sep {
   width: 1px;
-  height: 14px;
+  height: 16px;
   background-color: var(--hairline-strong);
+}
+
+@media (max-width: 1120px) {
+  .v-legend {
+    font-size: 12px;
+    padding: 8px 16px;
+    gap: 6px 14px;
+  }
 }
 
 @media (max-width: 859px) {
   .v-legend {
-    padding: 10px 16px;
     justify-content: flex-start;
   }
 
   .v-legend-sep {
     display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .v-clues {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr;
+  }
+
+  .v-clue-cell + .v-clue-cell {
+    border-left: none;
+    border-top: 1px solid var(--hairline);
   }
 }

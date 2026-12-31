@@ -171,15 +171,29 @@
         el.clues.innerHTML = "";
         el.clues.classList.add("hidden");
       } else {
+        const POP_LEVEL = { culte: 4, hit: 3, connu: 2, pepite: 1 };
+        const RANK_SHORT = { top1: "N°1", top3: "Top 3", top10: "Top 10", deep: "Hors Top 10" };
+        const CERT_SHORT = { diamant: "Diamant", platine: "Platine", or: "Or", argent: "Argent" };
+        const meterHtml = (lvl, tierKey) => {
+          let bars = "";
+          for (let i = 1; i <= 4; i++) {
+            bars += `<i class="${i <= lvl ? "on" : ""}"></i>`;
+          }
+          return `<span class="pop-meter pop-${escapeHtml(tierKey)}" aria-hidden="true">${bars}</span>`;
+        };
         el.clues.innerHTML = clues.map((c) => {
           if (c.kind === "popularity") {
-            const pref = c.prefix ? `<span class="clue-prefix">${escapeHtml(c.prefix)} ·</span>` : "";
-            return `<span class="clue-pill v-clue-pill clue-tier-${escapeHtml(c.key)}">${pref}<span>${escapeHtml(c.label)}</span></span>`;
+            const lvl = POP_LEVEL[c.key] || 2;
+            const cls = c.key === "culte" ? " is-culte" : c.key === "pepite" ? " is-rare" : "";
+            return `<div class="v-clue-cell"><span class="v-clue-kicker">Popularité</span><span class="v-clue-val${cls}">${meterHtml(lvl, c.key)}<span>${escapeHtml(c.label)}</span></span></div>`;
           }
           if (c.kind === "artist_rank") {
-            return `<span class="clue-pill v-clue-pill clue-rank-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+            const shortVal = RANK_SHORT[c.key] || c.label;
+            const dot = c.key === "top1" ? '<span class="dot accent" aria-hidden="true"></span>' : "";
+            return `<div class="v-clue-cell"><span class="v-clue-kicker">Chez l'artiste</span><span class="v-clue-val">${dot}<span>${escapeHtml(shortVal)}</span></span></div>`;
           }
-          return `<span class="clue-pill v-clue-pill clue-snep"><span class="cert-dot cert-${escapeHtml(c.key)}" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></span>`;
+          const certVal = CERT_SHORT[c.key] || c.label;
+          return `<div class="v-clue-cell"><span class="v-clue-kicker">Certification FR</span><span class="v-clue-val"><span class="cert-dot cert-${escapeHtml(c.key)}" aria-hidden="true"></span><span>${escapeHtml(certVal)}</span></span></div>`;
         }).join("");
         el.clues.classList.remove("hidden");
       }

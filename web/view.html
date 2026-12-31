@@ -180,22 +180,37 @@
 
     <footer class="v-legend" aria-label="Légende des indices">
       <div class="v-legend-group">
-        <span class="v-legend-label">Popularité / décennie</span>
-        <span class="v-legend-item"><span class="v-lg-tag clue-tier-culte">Culte</span> Top 20 %</span>
-        <span class="v-legend-item"><span class="v-lg-tag clue-tier-hit">Très connu</span> 20–50 %</span>
-        <span class="v-legend-item"><span class="v-lg-tag">Moins connu</span> 50–80 %</span>
-        <span class="v-legend-item"><span class="v-lg-tag clue-tier-pepite">Rare</span> 20 % pointus</span>
+        <span class="v-legend-label">Popularité</span>
+        <span class="v-legend-item is-culte"><span class="pop-meter pop-culte" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span>Culte</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
+        <span class="v-legend-item"><span class="pop-meter pop-hit" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span>Très connu</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
+        <span class="v-legend-item"><span class="pop-meter pop-connu" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span>Moins connu</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
+        <span class="v-legend-item is-muted"><span class="pop-meter pop-pepite" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span>Rare</span>
       </div>
+
       <span class="v-legend-sep" aria-hidden="true"></span>
+
       <div class="v-legend-group">
-        <span class="v-legend-label">Rang artiste</span>
-        <span class="v-legend-item"><span class="v-lg-tag clue-rank-top1">N°1 · Top 3 · Top 10</span> Top écoutes de l'artiste</span>
+        <span class="v-legend-label">Chez l'artiste</span>
+        <span class="v-legend-item"><span class="dot accent" aria-hidden="true"></span>N°1</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
+        <span class="v-legend-item">Top 3</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
+        <span class="v-legend-item">Top 10</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
+        <span class="v-legend-item is-muted">Hors Top 10</span>
       </div>
+
       <span class="v-legend-sep" aria-hidden="true"></span>
+
       <div class="v-legend-group">
-        <span class="v-legend-label">Certifications FR</span>
+        <span class="v-legend-label">Disques FR</span>
         <span class="v-legend-item"><span class="cert-dot cert-diamant" aria-hidden="true"></span>Diamant</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
         <span class="v-legend-item"><span class="cert-dot cert-platine" aria-hidden="true"></span>Platine</span>
+        <span class="v-legend-dot" aria-hidden="true">·</span>
         <span class="v-legend-item"><span class="cert-dot cert-or" aria-hidden="true"></span>Or</span>
       </div>
     </footer>
