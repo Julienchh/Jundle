@@ -49,8 +49,8 @@
   const POPULARITY_TIERS = [
     { key: "culte", label: "Culte" },
     { key: "hit", label: "Très connu" },
-    { key: "connu", label: "Connu" },
-    { key: "pepite", label: "Peu connu" },
+    { key: "connu", label: "Moins connu" },
+    { key: "pepite", label: "Rare" },
   ];
 
   const POPULARITY_LABELS = Object.fromEntries(POPULARITY_TIERS.map((x) => [x.key, x.label]));
