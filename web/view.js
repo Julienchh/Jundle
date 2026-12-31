@@ -173,7 +173,8 @@
       } else {
         el.clues.innerHTML = clues.map((c) => {
           if (c.kind === "popularity") {
-            return `<span class="clue-pill v-clue-pill clue-tier-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+            const pref = c.prefix ? `<span class="clue-prefix">${escapeHtml(c.prefix)} ·</span>` : "";
+            return `<span class="clue-pill v-clue-pill clue-tier-${escapeHtml(c.key)}">${pref}<span>${escapeHtml(c.label)}</span></span>`;
           }
           if (c.kind === "artist_rank") {
             return `<span class="clue-pill v-clue-pill clue-rank-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;

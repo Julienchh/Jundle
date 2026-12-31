@@ -605,6 +605,11 @@ input {
   border-color: var(--hairline-strong);
 }
 
+.clue-prefix {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 .cert-dot {
   width: 7px;
   height: 7px;

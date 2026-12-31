@@ -48,18 +48,25 @@
 
   const POPULARITY_TIERS = [
     { key: "culte", label: "Culte" },
-    { key: "hit", label: "Gros tube" },
+    { key: "hit", label: "Très connu" },
     { key: "connu", label: "Connu" },
-    { key: "pepite", label: "Pépite" },
+    { key: "pepite", label: "Peu connu" },
   ];
 
   const POPULARITY_LABELS = Object.fromEntries(POPULARITY_TIERS.map((x) => [x.key, x.label]));
 
   const ARTIST_RANK_LABELS = {
     top1: "N°1 de l'artiste",
-    top3: "Top 3 artiste",
-    top10: "Top 10 artiste",
-    deep: "Hors Top 10",
+    top3: "Top 3 de l'artiste",
+    top10: "Top 10 de l'artiste",
+    deep: "Hors Top 10 de l'artiste",
+  };
+
+  const SNEP_CERT_LABELS = {
+    diamant: "Disque de Diamant",
+    platine: "Disque de Platine",
+    or: "Disque d'Or",
+    argent: "Disque d'Argent",
   };
 
   const ARTIST_PRESETS = [
@@ -1343,6 +1350,7 @@
       clues.push({
         kind: "popularity",
         key: track.popularity_tier,
+        prefix: "Popularité",
         label: POPULARITY_LABELS[track.popularity_tier],
       });
     }
@@ -1354,10 +1362,11 @@
       });
     }
     if (state.prefs.showSnep && track.snep_cert) {
+      const ck = String(track.snep_cert).toLowerCase();
       clues.push({
         kind: "snep",
-        key: String(track.snep_cert).toLowerCase(),
-        label: `SNEP ${track.snep_cert}`,
+        key: ck,
+        label: SNEP_CERT_LABELS[ck] || `Disque ${track.snep_cert}`,
       });
     }
     return clues;
@@ -1373,7 +1382,8 @@
     }
     el.clueStrip.innerHTML = clues.map((c) => {
       if (c.kind === "popularity") {
-        return `<span class="clue-pill clue-tier-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+        const pref = c.prefix ? `<span class="clue-prefix">${escapeHtml(c.prefix)} ·</span>` : "";
+        return `<span class="clue-pill clue-tier-${escapeHtml(c.key)}">${pref}<span>${escapeHtml(c.label)}</span></span>`;
       }
       if (c.kind === "artist_rank") {
         return `<span class="clue-pill clue-rank-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
