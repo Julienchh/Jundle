@@ -29,6 +29,8 @@ from typing import Any
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bandle-fr/1.0"
 FEAT_SPLIT_RE = re.compile(r"\s+(?:feat\.?|ft\.?|featuring|avec|with|&|et|x|,|/|，)\s+", re.I)
 PAREN_RE = re.compile(r"\s*[\(\[].*?[\)\]]")
+TITLE_SEP_RE = re.compile(r"^(.+?)\s+[-–—|]\s+(.+)$")
+CHANNEL_SUFFIX_RE = re.compile(r"\s+(?:officiel(?:le)?|official|vevo|topic|music|cha[îi]ne\s+officielle)$", re.I)
 
 CERT_RANK = {
     "Diamant": 4,
@@ -53,6 +55,24 @@ def clean_title_for_search(title: str) -> str:
 def primary_artist(artist: str) -> str:
     parts = [p.strip() for p in FEAT_SPLIT_RE.split(artist or "") if p.strip()]
     return parts[0] if parts else (artist or "").strip()
+
+
+def clean_artist_and_title(artist: str, title: str) -> tuple[str, str]:
+    """Strip YouTube 'Artist - Title' prefixes and channel suffixes for clean Deezer/SNEP lookup."""
+    pa = CHANNEL_SUFFIX_RE.sub("", primary_artist(artist)).strip() or primary_artist(artist)
+    ct = clean_title_for_search(title)
+    m = TITLE_SEP_RE.match(ct)
+    if m:
+        pref, rest = m.group(1).strip(), m.group(2).strip()
+        if len(rest) >= 2:
+            p_toks = _tokens(pref)
+            a_toks = _tokens(artist)
+            if p_toks and (artists_overlap(artist, pref) or p_toks.issubset(a_toks)):
+                ct = rest
+                # When YouTube channel adds extra suffix ("Boulevard des Airs BDA"), title prefix is cleaner!
+                if len(pref) < len(pa) and p_toks.issubset(_tokens(pa)):
+                    pa = pref
+    return pa, ct
 
 
 def normalize_snep_cert(raw: str) -> str | None:
@@ -148,8 +168,7 @@ def _deezer_get_json(url: str) -> dict[str, Any] | None:
 
 def fetch_deezer_track(artist: str, title: str) -> dict[str, Any] | None:
     """Query Deezer FR Search API (no key) and return highest-ranked matching release (None on network error)."""
-    pa = primary_artist(artist)
-    ct = clean_title_for_search(title)
+    pa, ct = clean_artist_and_title(artist, title)
     queries = [
         f'artist:"{pa}" track:"{ct}"',
         f"{pa} {ct}",
@@ -165,9 +184,9 @@ def fetch_deezer_track(artist: str, title: str) -> dict[str, Any] | None:
         for item in payload.get("data", []):
             cand_artist = (item.get("artist") or {}).get("name", "")
             cand_title = item.get("title", "")
-            if not artists_overlap(artist, cand_artist):
+            if not (artists_overlap(pa, cand_artist) or artists_overlap(artist, cand_artist)):
                 continue
-            if not titles_match(title, cand_title):
+            if not titles_match(ct, cand_title):
                 continue
             rank = int(item.get("rank") or 0)
             if best is None or rank > best["rank"]:
@@ -395,9 +414,10 @@ def enrich_catalog(
     # Stage 1: Deezer track search (rank + artist_id)
     dz_todo = []
     for t in tracks:
-        k = f"{norm_text(primary_artist(t['artist']))}||{norm_text(clean_title_for_search(t['title']))}"
+        ca, ct = clean_artist_and_title(t["artist"], t["title"])
+        k = f"{norm_text(ca)}||{norm_text(ct)}"
         if k not in cache["deezer_tracks"]:
-            dz_todo.append((k, t["artist"], t["title"]))
+            dz_todo.append((k, ca, ct))
     # Deduplicate keys
     dz_todo = list({x[0]: x for x in dz_todo}.values())
     print(f"[enrich] Stage 1/3 Deezer tracks: {len(dz_todo)} to fetch ({len(tracks) - len(dz_todo)} cached)", flush=True)
@@ -449,14 +469,18 @@ def enrich_catalog(
                         print(f"  [deezer-artists] {done_a}/{len(art_todo)} ({time.perf_counter()-t0:.0f}s)", flush=True)
         _save_cache(cache_path, cache)
 
-    # Stage 3: Official SNEP Single certifications (per primary artist, fallback per-title if truncated at 30)
+    # Stage 3: Official SNEP Single certifications (per clean/Deezer artist, fallback per-title if truncated at 30)
     if not skip_snep:
         pa_map: dict[str, str] = {}
         for t in tracks:
-            pa = primary_artist(t["artist"])
-            pk = norm_text(pa)
+            ca, ct = clean_artist_and_title(t["artist"], t["title"])
+            tk = f"{norm_text(ca)}||{norm_text(ct)}"
+            dz_art = (cache["deezer_tracks"].get(tk) or {}).get("matched_artist")
+            # Prefer canonical Deezer artist name when available (cleans up YouTube channel suffixes!)
+            best_a = dz_art if dz_art else ca
+            pk = norm_text(best_a)
             if pk and pk not in pa_map:
-                pa_map[pk] = pa
+                pa_map[pk] = best_a
 
         snep_todo = [(pk, pa) for pk, pa in pa_map.items() if pk not in cache["snep_artists"]]
         print(f"[enrich] Stage 3/3 SNEP artists: {len(snep_todo)} to fetch ({len(pa_map) - len(snep_todo)} cached)", flush=True)
@@ -484,14 +508,18 @@ def enrich_catalog(
         # Exact title fallback ONLY for tracks of prolific artists whose artist CSV hit the 30-row cap
         exact_todo = []
         for t in tracks:
-            pk = norm_text(primary_artist(t["artist"]))
+            ca, ct = clean_artist_and_title(t["artist"], t["title"])
+            tk = f"{norm_text(ca)}||{norm_text(ct)}"
+            dz_art = (cache["deezer_tracks"].get(tk) or {}).get("matched_artist")
+            best_a = dz_art if dz_art else ca
+            pk = norm_text(best_a)
             s_entry = cache["snep_artists"].get(pk, {})
             if s_entry.get("truncated"):
-                found_fast = best_snep_cert_from_list(t["title"], s_entry.get("certs", []))
+                found_fast = best_snep_cert_from_list(ct, s_entry.get("certs", []))
                 if not found_fast:
-                    ek = f"{pk}||{norm_text(clean_title_for_search(t['title']))}"
+                    ek = f"{pk}||{norm_text(ct)}"
                     if ek not in cache["snep_exact"]:
-                        exact_todo.append((ek, t["artist"], t["title"]))
+                        exact_todo.append((ek, best_a, ct))
         exact_todo = list({x[0]: x for x in exact_todo}.values())
         if exact_todo:
             print(f"[enrich] SNEP truncated-artist exact lookups: {len(exact_todo)}", flush=True)
@@ -516,9 +544,8 @@ def enrich_catalog(
     snep_matched = 0
 
     for t in tracks:
-        pa = primary_artist(t["artist"])
-        pk = norm_text(pa)
-        tk = f"{pk}||{norm_text(clean_title_for_search(t['title']))}"
+        ca, ct = clean_artist_and_title(t["artist"], t["title"])
+        tk = f"{norm_text(ca)}||{norm_text(ct)}"
 
         dz = cache["deezer_tracks"].get(tk) or {}
         if dz.get("rank"):
@@ -526,7 +553,7 @@ def enrich_catalog(
             dz_matched += 1
             aid = str(dz.get("artist_id") or "")
             top_list = cache["deezer_artists"].get(aid, [])
-            pos, atier = match_artist_top(t["title"], int(dz.get("track_id") or 0), top_list)
+            pos, atier = match_artist_top(ct, int(dz.get("track_id") or 0), top_list)
             if atier:
                 t["artist_rank_tier"] = atier
                 art_matched += 1
@@ -544,10 +571,13 @@ def enrich_catalog(
             t.pop("artist_rank_pos", None)
 
         if not skip_snep:
+            dz_art = dz.get("matched_artist")
+            best_a = dz_art if dz_art else ca
+            pk = norm_text(best_a)
             s_entry = cache["snep_artists"].get(pk) or {}
-            cert = best_snep_cert_from_list(t["title"], s_entry.get("certs", []))
+            cert = best_snep_cert_from_list(ct, s_entry.get("certs", []))
             if not cert and s_entry.get("truncated"):
-                cert = cache["snep_exact"].get(tk)
+                cert = cache["snep_exact"].get(f"{pk}||{norm_text(ct)}")
             if cert:
                 t["snep_cert"] = cert
                 snep_matched += 1
@@ -614,6 +644,7 @@ def self_test() -> None:
     assert normalize_snep_cert("Triple Platine") == "Platine"
     assert normalize_snep_cert("Or") == "Or"
     assert normalize_snep_cert("Inconnu") is None
+    assert clean_artist_and_title("Boulevard des Airs BDA", "Boulevard des Airs - Emmène-moi") == ("Boulevard des Airs", "Emmène-moi")
 
     # Highest certification wins across duplicate historical rows
     certs = [
