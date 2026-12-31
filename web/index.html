@@ -164,6 +164,8 @@
                   </div>
                 </div>
               </div>
+
+              <div id="clue-strip" class="clue-strip hidden" aria-label="Indices de popularité"></div>
             </article>
 
             <div class="controls" aria-label="Commandes de lecture">
@@ -364,6 +366,11 @@
               </div>
 
               <div class="field-group">
+                <span class="field-label">Notoriété</span>
+                <div id="popularity-chips" class="chips"></div>
+              </div>
+
+              <div class="field-group">
                 <span class="field-label">Nombre minimum de pistes</span>
                 <div id="min-steps-chips" class="chips">
                   <button class="chip" type="button" data-min="0">Tous</button>
@@ -371,6 +378,46 @@
                   <button class="chip" type="button" data-min="4">4 pistes et plus</button>
                   <button class="chip" type="button" data-min="5">5 pistes et plus</button>
                 </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2>Indices affichés</h2>
+              </div>
+
+              <div class="toggle-list">
+                <label class="toggle-row">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Année de sortie</span>
+                    <span class="toggle-sub">Affiche l'année du morceau dès la première piste</span>
+                  </span>
+                  <input id="opt-clue-year" class="switch" type="checkbox">
+                </label>
+
+                <label class="toggle-row">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Notoriété (Deezer FR)</span>
+                    <span class="toggle-sub">Culte, Gros tube, Connu ou Pépite, calibré par décennie</span>
+                  </span>
+                  <input id="opt-clue-popularity" class="switch" type="checkbox">
+                </label>
+
+                <label class="toggle-row">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Place chez l'artiste</span>
+                    <span class="toggle-sub">N°1 de l'artiste, Top 3, Top 10 ou Hors Top 10</span>
+                  </span>
+                  <input id="opt-clue-artist-rank" class="switch" type="checkbox">
+                </label>
+
+                <label class="toggle-row">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Certification SNEP</span>
+                    <span class="toggle-sub">Disque d'Or, Platine ou Diamant officiel quand certifié</span>
+                  </span>
+                  <input id="opt-clue-snep" class="switch" type="checkbox">
+                </label>
               </div>
             </div>
 

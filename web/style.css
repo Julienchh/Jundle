@@ -558,6 +558,77 @@ input {
   margin-top: 2px;
 }
 
+/* Popularity & SNEP clue strip */
+.clue-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.clue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  background-color: var(--bg-deep);
+  border: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.clue-pill.clue-tier-culte {
+  color: var(--accent);
+  border-color: rgba(232, 100, 64, 0.34);
+  background-color: rgba(232, 100, 64, 0.09);
+}
+
+.clue-pill.clue-tier-hit {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+
+.clue-pill.clue-tier-pepite {
+  color: var(--text-muted);
+}
+
+.clue-pill.clue-rank-top1 {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+
+.cert-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cert-dot.cert-diamant {
+  background-color: #9edbf2;
+  box-shadow: 0 0 0 1px rgba(158, 219, 242, 0.35);
+}
+
+.cert-dot.cert-platine {
+  background-color: #ced5de;
+}
+
+.cert-dot.cert-or {
+  background-color: #dfb253;
+}
+
+.cert-dot.cert-argent {
+  background-color: #9c9890;
+}
+
 .award-grid {
   display: flex;
   flex-wrap: wrap;

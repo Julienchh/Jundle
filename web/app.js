@@ -34,11 +34,32 @@
     seamless: true,
     offlineOnly: false,
     showGuessBar: true,
+    showYear: true,
+    showPopularity: true,
+    showArtistRank: true,
+    showSnep: true,
     artists: [],
     decades: [],
+    popularities: [],
     minSteps: 0,
     playedIds: [],
     players: [],
+  };
+
+  const POPULARITY_TIERS = [
+    { key: "culte", label: "Culte" },
+    { key: "hit", label: "Gros tube" },
+    { key: "connu", label: "Connu" },
+    { key: "pepite", label: "Pépite" },
+  ];
+
+  const POPULARITY_LABELS = Object.fromEntries(POPULARITY_TIERS.map((x) => [x.key, x.label]));
+
+  const ARTIST_RANK_LABELS = {
+    top1: "N°1 de l'artiste",
+    top3: "Top 3 artiste",
+    top10: "Top 10 artiste",
+    deep: "Hors Top 10",
   };
 
   const ARTIST_PRESETS = [
@@ -320,6 +341,7 @@
       const merged = { ...defaultPrefs, ...saved };
       if (!Array.isArray(merged.artists)) merged.artists = [];
       if (!Array.isArray(merged.decades)) merged.decades = [];
+      if (!Array.isArray(merged.popularities)) merged.popularities = [];
       if (!Array.isArray(merged.playedIds)) merged.playedIds = [];
       if (!Array.isArray(merged.players)) merged.players = [];
       return merged;
@@ -352,6 +374,7 @@
     vinylLabelNum: $("vinyl-label-num"),
     vinylLabelSub: $("vinyl-label-sub"),
     mysteryReadout: $("mystery-readout"),
+    clueStrip: $("clue-strip"),
     stepEyebrow: $("step-eyebrow"),
     stepCaption: $("step-caption"),
     stepHint: $("step-hint"),
@@ -398,7 +421,12 @@
     artistSearch: $("artist-search"),
     artistSuggestions: $("artist-suggestions"),
     decadeChips: $("decade-chips"),
+    popularityChips: $("popularity-chips"),
     minStepsChips: $("min-steps-chips"),
+    optClueYear: $("opt-clue-year"),
+    optCluePopularity: $("opt-clue-popularity"),
+    optClueArtistRank: $("opt-clue-artist-rank"),
+    optClueSnep: $("opt-clue-snep"),
     optSeamless: $("opt-seamless"),
     optOfflineOnly: $("opt-offline-only"),
     optGuessBar: $("opt-guess-bar"),
@@ -829,6 +857,7 @@
     await refreshCachedIds();
     renderArtistFilter();
     renderDecadeChips();
+    renderPopularityChips();
     renderSettings();
     if (state.catalog.length === 0) {
       el.emptyCatalog.classList.remove("hidden");
@@ -849,6 +878,7 @@
       if (!navigator.onLine && !state.cachedTrackIds.has(t.id) && !state.prefetchedTrackIds.has(t.id)) return false;
       if (state.prefs.minSteps > 0 && t.steps.length < state.prefs.minSteps) return false;
       if (state.prefs.decades.length > 0 && !state.prefs.decades.includes(t.decade || "autre")) return false;
+      if (state.prefs.popularities.length > 0 && !state.prefs.popularities.includes(t.popularity_tier || "")) return false;
       if (state.prefs.artists.length > 0 && !trackMatchesSelectedArtists(t, state.prefs.artists)) return false;
       return true;
     });
@@ -1300,9 +1330,57 @@
     }
     el.vinylGrooves.innerHTML = svg;
     el.vinylLabelNum.textContent = `N° ${pad2(state.round)}`;
-    el.vinylLabelSub.textContent = track.year
+    const showYr = state.prefs.showYear || state.revealed;
+    el.vinylLabelSub.textContent = (showYr && track.year)
       ? String(track.year)
       : `${state.unlockedStep + 1} / ${count}`;
+  }
+
+  function activeCluesForTrack(track) {
+    if (!track) return [];
+    const clues = [];
+    if (state.prefs.showPopularity && track.popularity_tier && POPULARITY_LABELS[track.popularity_tier]) {
+      clues.push({
+        kind: "popularity",
+        key: track.popularity_tier,
+        label: POPULARITY_LABELS[track.popularity_tier],
+      });
+    }
+    if (state.prefs.showArtistRank && track.artist_rank_tier && ARTIST_RANK_LABELS[track.artist_rank_tier]) {
+      clues.push({
+        kind: "artist_rank",
+        key: track.artist_rank_tier,
+        label: ARTIST_RANK_LABELS[track.artist_rank_tier],
+      });
+    }
+    if (state.prefs.showSnep && track.snep_cert) {
+      clues.push({
+        kind: "snep",
+        key: String(track.snep_cert).toLowerCase(),
+        label: `SNEP ${track.snep_cert}`,
+      });
+    }
+    return clues;
+  }
+
+  function renderClueStrip(track) {
+    if (!el.clueStrip) return;
+    const clues = activeCluesForTrack(track);
+    if (clues.length === 0) {
+      el.clueStrip.innerHTML = "";
+      el.clueStrip.classList.add("hidden");
+      return;
+    }
+    el.clueStrip.innerHTML = clues.map((c) => {
+      if (c.kind === "popularity") {
+        return `<span class="clue-pill clue-tier-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+      }
+      if (c.kind === "artist_rank") {
+        return `<span class="clue-pill clue-rank-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+      }
+      return `<span class="clue-pill clue-snep"><span class="cert-dot cert-${escapeHtml(c.key)}" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></span>`;
+    }).join("");
+    el.clueStrip.classList.remove("hidden");
   }
 
   function renderGuessHistory() {
@@ -1350,7 +1428,8 @@
     el.timeTotal.textContent = fmtTime(t.duration);
     el.progressBar.setAttribute("aria-valuemax", String(Math.round(t.duration || 16)));
 
-    if (t.year) {
+    const showYr = state.prefs.showYear || state.revealed;
+    if (showYr && t.year) {
       el.trackYearPill.textContent = String(t.year);
       el.trackYearPill.classList.remove("hidden");
       el.trackMetaSep.classList.remove("hidden");
@@ -1360,6 +1439,7 @@
     }
     updateTrackSourcePill();
     renderVinyl(t);
+    renderClueStrip(t);
 
     // Mixer rows (tapping the very next locked step unlocks it directly!)
     el.stepsCounter.textContent = `${state.revealed ? totalSteps : state.unlockedStep + 1} / ${totalSteps}`;
@@ -1904,6 +1984,40 @@
     });
   }
 
+  function renderPopularityChips() {
+    if (!el.popularityChips) return;
+    el.popularityChips.innerHTML = "";
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = `chip ${state.prefs.popularities.length === 0 ? "active" : ""}`;
+    allBtn.textContent = "Toutes";
+    allBtn.addEventListener("click", () => {
+      state.prefs.popularities = [];
+      state.filterDirty = true;
+      savePrefs();
+      renderPopularityChips();
+      renderFilterPoolStat();
+    });
+    el.popularityChips.appendChild(allBtn);
+
+    POPULARITY_TIERS.forEach(({ key, label }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = state.prefs.popularities.includes(key);
+      btn.className = `chip ${active ? "active" : ""}`;
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        if (active) state.prefs.popularities = state.prefs.popularities.filter((x) => x !== key);
+        else state.prefs.popularities.push(key);
+        state.filterDirty = true;
+        savePrefs();
+        renderPopularityChips();
+        renderFilterPoolStat();
+      });
+      el.popularityChips.appendChild(btn);
+    });
+  }
+
   function renderPlayers() {
     el.playersList.innerHTML = "";
     if (state.prefs.players.length === 0) {
@@ -1941,6 +2055,10 @@
   }
 
   function renderSettings() {
+    if (el.optClueYear) el.optClueYear.checked = state.prefs.showYear;
+    if (el.optCluePopularity) el.optCluePopularity.checked = state.prefs.showPopularity;
+    if (el.optClueArtistRank) el.optClueArtistRank.checked = state.prefs.showArtistRank;
+    if (el.optClueSnep) el.optClueSnep.checked = state.prefs.showSnep;
     el.optSeamless.checked = state.prefs.seamless;
     el.optOfflineOnly.checked = state.prefs.offlineOnly;
     el.optGuessBar.checked = state.prefs.showGuessBar;
@@ -2043,6 +2161,20 @@
     });
   });
 
+  const bindClueToggle = (inputEl, prefKey) => {
+    if (!inputEl) return;
+    inputEl.addEventListener("change", () => {
+      state.prefs[prefKey] = inputEl.checked;
+      savePrefs();
+      renderRound();
+      scheduleBroadcast();
+    });
+  };
+  bindClueToggle(el.optClueYear, "showYear");
+  bindClueToggle(el.optCluePopularity, "showPopularity");
+  bindClueToggle(el.optClueArtistRank, "showArtistRank");
+  bindClueToggle(el.optClueSnep, "showSnep");
+
   el.optSeamless.addEventListener("change", () => {
     state.prefs.seamless = el.optSeamless.checked;
     savePrefs();
@@ -2093,7 +2225,8 @@
     const payload = {
       active: true,
       round: state.round,
-      year: t.year || null,
+      year: (state.prefs.showYear || state.revealed) ? (t.year || null) : null,
+      clues: activeCluesForTrack(t),
       duration: Number((activeLoopDur || t.duration || 16).toFixed(2)),
       playbackPos: Number(currentPlaybackOffset().toFixed(2)),
       isPlaying: state.isPlaying,

@@ -43,6 +43,7 @@
     artist: $("v-artist"),
     title: $("v-title"),
     revealMeta: $("v-reveal-meta"),
+    clues: $("v-clues"),
     progressFill: $("v-progress-fill"),
     timeNow: $("v-time-now"),
     timeTotal: $("v-time-total"),
@@ -163,6 +164,25 @@
     }
 
     renderVinyl(s);
+
+    if (el.clues) {
+      const clues = Array.isArray(s.clues) ? s.clues : [];
+      if (clues.length === 0) {
+        el.clues.innerHTML = "";
+        el.clues.classList.add("hidden");
+      } else {
+        el.clues.innerHTML = clues.map((c) => {
+          if (c.kind === "popularity") {
+            return `<span class="clue-pill v-clue-pill clue-tier-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+          }
+          if (c.kind === "artist_rank") {
+            return `<span class="clue-pill v-clue-pill clue-rank-${escapeHtml(c.key)}">${escapeHtml(c.label)}</span>`;
+          }
+          return `<span class="clue-pill v-clue-pill clue-snep"><span class="cert-dot cert-${escapeHtml(c.key)}" aria-hidden="true"></span><span>${escapeHtml(c.label)}</span></span>`;
+        }).join("");
+        el.clues.classList.remove("hidden");
+      }
+    }
 
     // Mystery vs Revealed
     if (s.revealed && s.reveal) {
