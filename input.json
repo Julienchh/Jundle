@@ -132,8 +132,7 @@
   "Ben Mazué": [
     "10 ans de nous",
     "Gaffe aux autres",
-    "Quand je marche",
-    "Semaine A / Semaine B"
+    "Quand je marche"
   ],
   "Benjamin Biolay": [
     "Comment est ta peine ?",
@@ -149,9 +148,6 @@
   ],
   "Bibie": [
     "Tout doucement"
-  ],
-  "Bobby Lapointe": [
-    "Ta Katie t'a quitté"
   ],
   "Bon Entendeur & Isabelle Pierre": [
     "Le Temps est bon"
@@ -398,7 +394,6 @@
     "Zora sourit"
   ],
   "Céphaz": [
-    "Depuis toi",
     "On a mangé le soleil"
   ],
   "Cœur de Pirate": [
@@ -474,9 +469,6 @@
     "Song for Jedi",
     "Tais-toi mon cœur"
   ],
-  "Dominique A": [
-    "Le Courage des oiseaux"
-  ],
   "Début de Soirée": [
     "Nuit de folie"
   ],
@@ -500,9 +492,6 @@
     "Sur la route de Memphis",
     "Toujours un coin qui me rappelle",
     "Vieille Canaille"
-  ],
-  "Elli & Jacno": [
-    "Main dans la main"
   ],
   "Elsa": [
     "Jour de neige",
@@ -603,7 +592,6 @@
     "Tourner les hélicos"
   ],
   "François Feldman": [
-    "Joue pas",
     "Les Valses de Vienne"
   ],
   "François Valéry": [
@@ -656,7 +644,6 @@
     "Mourir pour des idées"
   ],
   "Georges Moustaki": [
-    "Il est trop tard",
     "Le Métèque",
     "Ma solitude"
   ],
@@ -718,9 +705,6 @@
   "Gérard Manset": [
     "Il voyage en solitaire"
   ],
-  "Harmonium": [
-    "Pour un instant"
-  ],
   "Henri Salvador": [
     "Chambre avec vue",
     "Jardin d'hiver",
@@ -764,8 +748,7 @@
     "Tout a changé (Rien n'a changé)"
   ],
   "Il Était Une Fois": [
-    "J'ai encore rêvé d'elle",
-    "Viens faire un tour sous la pluie"
+    "J'ai encore rêvé d'elle"
   ],
   "Images": [
     "Corps à corps",
@@ -803,9 +786,6 @@
     "Je t'oublierai, je t'oublierai",
     "Parle-moi"
   ],
-  "Izïa": [
-    "La Vague"
-  ],
   "Jacques Brel": [
     "Amsterdam",
     "Au suivant",
@@ -837,7 +817,8 @@
     "Mise au point"
   ],
   "Jane Birkin": [
-    "Ex-fan des sixties"
+    "Ex-fan des sixties",
+    "La Gadoue"
   ],
   "Jean Ferrat": [
     "Aimer à perdre la raison",
@@ -894,9 +875,6 @@
     "Puisses-tu",
     "Temps à nouveau",
     "Voilà, c'est fini"
-  ],
-  "Jean-Louis Murat": [
-    "Si je devais manquer de toi"
   ],
   "Jean-Luc Lahaye": [
     "Femme que j'aime",
@@ -971,7 +949,6 @@
     "J'ai deux amours"
   ],
   "Joyce Jonathan": [
-    "Pas besoin de toi",
     "Ça ira"
   ],
   "Julie Pietri": [
@@ -1016,7 +993,6 @@
   ],
   "Jérémy Frerot": [
     "Adieu",
-    "Tu donnes",
     "Un homme"
   ],
   "Kassav'": [
@@ -1033,7 +1009,6 @@
     "Évidemment"
   ],
   "Kyo": [
-    "Contact",
     "Dernière danse",
     "Je cours",
     "Le Chemin",
@@ -1091,8 +1066,7 @@
     "L'Amérique pleure",
     "La Fin du show",
     "Les Étoiles filantes",
-    "Plus rien",
-    "Toune d'automne"
+    "Plus rien"
   ],
   "Les Demoiselles de Rochefort": [
     "Chanson des jumelles"
@@ -1101,6 +1075,7 @@
     "Mon frère"
   ],
   "Les Enfoirés": [
+    "Attention au départ",
     "La Chanson des Restos"
   ],
   "Les Fatals Picards": [
@@ -1420,10 +1395,11 @@
     "Bouche à lèvres"
   ],
   "Oldelaf": [
-    "La Tristitude",
     "Le Café"
   ],
   "Olivia Ruiz": [
+    "Elle panique",
+    "J'traîne des pieds",
     "La Femme chocolat"
   ],
   "Paradis": [
@@ -1582,8 +1558,7 @@
     "Marguerite"
   ],
   "Robert Charlebois": [
-    "Je reviendrai à Montréal",
-    "Lindberg"
+    "Je reviendrai à Montréal"
   ],
   "Roch Voisine": [
     "Hélène",
@@ -1613,7 +1588,6 @@
     "Vous permettez, Monsieur ?"
   ],
   "Santa": [
-    "Eva",
     "La Différence",
     "Popcorn salé",
     "Recommence-moi"
@@ -1705,13 +1679,13 @@
     "Ma meilleure ennemie"
   ],
   "Styleto": [
-    "Dans la moyenne",
     "Faut que tu m'aimes"
   ],
   "Stéphanie de Monaco": [
     "Ouragan"
   ],
   "Superbus": [
+    "Addictions",
     "Butterfly",
     "Lola",
     "Radio Song"
@@ -1773,9 +1747,6 @@
     "New York avec toi",
     "Un autre monde",
     "Ça (c'est vraiment toi)"
-  ],
-  "Têtes Raides": [
-    "Ginette"
   ],
   "Vanessa Paradis": [
     "Dis-lui toi que je t'aime",
@@ -1846,7 +1817,8 @@
   "William Sheller": [
     "Le Carnet à spirale",
     "Oh ! J'cours tout seul",
-    "Rock'n'Dollars"
+    "Rock'n'Dollars",
+    "Un homme heureux"
   ],
   "Yannick Noah": [
     "Angela",
@@ -1862,7 +1834,6 @@
     "Simon Papa Tara"
   ],
   "Ycare": [
-    "Alison",
     "Animaux fragiles"
   ],
   "Yseult": [
@@ -1905,7 +1876,6 @@
     "Zen"
   ],
   "Zebda": [
-    "Motivés",
     "Tomber la chemise"
   ],
   "Zouk Machine": [

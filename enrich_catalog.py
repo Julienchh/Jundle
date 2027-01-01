@@ -1688,25 +1688,44 @@ def filter_francophone_top(
     return fr_items, True
 
 
-def match_artist_top(track_title: str, deezer_track_id: int, top_list: list[dict[str, Any]]) -> tuple[int | None, str | None]:
-    """Return (1-indexed rank position, tier key) inside the artist's deduplicated Deezer Top 50."""
+def match_artist_top_item(track_title: str, deezer_track_id: int, top_list: list[dict[str, Any]]) -> tuple[int | None, str | None, dict[str, Any] | None]:
+    """Return (1-indexed rank position, tier key, matched top item) inside the artist's deduplicated Deezer Top."""
     if not top_list:
-        return None, None
+        return None, None, None
     pos: int | None = None
+    matched_item: dict[str, Any] | None = None
     for idx, item in enumerate(top_list, start=1):
         if (deezer_track_id and item.get("id") == deezer_track_id) or titles_match(track_title, item.get("title", "")):
             pos = idx
+            matched_item = item
             break
     if pos is not None:
         if pos == 1:
-            return 1, "top1"
+            return 1, "top1", matched_item
         if pos <= 3:
-            return pos, "top3"
+            return pos, "top3", matched_item
         if pos <= 10:
-            return pos, "top10"
-        return pos, "deep"
-    # Not found in top 50 (only classify as "deep" if artist has a real catalog >= 8 tracks)
-    return None, ("deep" if len(top_list) >= 8 else None)
+            return pos, "top10", matched_item
+        return pos, "deep", matched_item
+    return None, ("deep" if len(top_list) >= 8 else None), None
+
+
+def match_artist_top(track_title: str, deezer_track_id: int, top_list: list[dict[str, Any]]) -> tuple[int | None, str | None]:
+    """Return (1-indexed rank position, tier key) inside the artist's deduplicated Deezer Top."""
+    pos, tier, _ = match_artist_top_item(track_title, deezer_track_id, top_list)
+    return pos, tier
+
+
+def check_deezer_fr_territory() -> tuple[bool, str]:
+    """Verify current IP receives Deezer France territory licensing (prevents foreign VPN from poisoning ranks)."""
+    # Gilbert Montagné (8713) #1 'Les sunlights des tropiques' is ~880k in FR vs ~350k outside FR
+    top = fetch_deezer_artist_top(8713, limit=5)
+    if not top:
+        return False, "deezer_unreachable"
+    best_rk = max(int(x.get("rank") or 0) for x in top)
+    if best_rk < 650_000:
+        return False, f"non_fr_territory_detected (Gilbert Montagné max_rank={best_rk} < 650000 — VPN étranger actif ?)"
+    return True, f"FR_OK (probe_rank={best_rk})"
 
 
 def _fetch_snep_csv_rows(params: dict[str, str]) -> list[dict[str, str]] | None:
@@ -2085,13 +2104,16 @@ def enrich_catalog(
 
         dz = cache["deezer_tracks"].get(tk) or {}
         if dz.get("rank"):
-            t["deezer_rank"] = int(dz["rank"])
+            rk = int(dz["rank"])
             dz_matched += 1
             aid = str(dz.get("artist_id") or "")
             if aid not in fr_top_cache:
                 raw_top = cache["deezer_artists_100"].get(aid) or cache["deezer_artists"].get(aid, [])
                 fr_top_cache[aid], _ = filter_francophone_top(raw_top, extra_by_aid.get(aid))
-            pos, atier = match_artist_top(ct, int(dz.get("track_id") or 0), fr_top_cache[aid])
+            pos, atier, top_it = match_artist_top_item(ct, int(dz.get("track_id") or 0), fr_top_cache[aid])
+            if top_it and int(top_it.get("rank") or 0) > rk:
+                rk = int(top_it["rank"])
+            t["deezer_rank"] = rk
             if atier:
                 t["artist_rank_tier"] = atier
                 art_matched += 1
@@ -2557,6 +2579,7 @@ def build_catalog_master(
     workers: int = 6,
     skip_mb: bool = False,
     skip_snep: bool = False,
+    refresh_deezer: bool = False,
 ) -> dict[str, Any]:
     """Catalog-First engine: resolve canonical years, FR artist ranks, absolute tiers, and curation plan."""
     from pipeline import file_fingerprint
@@ -2566,6 +2589,12 @@ def build_catalog_master(
     pop_cache = _load_cache(pop_cache_path)
     ycache = _load_year_sources_cache(year_cache_path)
     lock = threading.Lock()
+
+    if refresh_deezer:
+        fr_ok, fr_msg = check_deezer_fr_territory()
+        if not fr_ok:
+            raise RuntimeError(f"Abandon --refresh-deezer : {fr_msg}")
+        print(f"[curate] Deezer FR territory guard passed: {fr_msg}", flush=True)
 
     # Load existing catalog.json for before/after year comparison
     old_by_id: dict[str, dict[str, Any]] = {}
@@ -2605,7 +2634,7 @@ def build_catalog_master(
             "yt_id": yt_id,
         })
 
-    # Stage 1: Deezer track lookup (refreshes misses {} and non-studio matches like '(Version 2026)')
+    # Stage 1: Deezer track lookup (refreshes misses, non-studio matches, or low-rank stale entries on --refresh-deezer)
     dz_todo = []
     for t in tracks:
         ca, ct = clean_artist_and_title(t["artist"], t["title"])
@@ -2617,10 +2646,11 @@ def build_catalog_master(
             and bool(DEEZER_NON_STUDIO_RE.search(cached["matched_title"]))
             and not bool(DEEZER_NON_STUDIO_RE.search(t["title"]))
         )
-        if cached is None or cached == {} or bad_non_studio:
+        stale_low = refresh_deezer and isinstance(cached, dict) and int(cached.get("rank") or 0) < 680_000
+        if cached is None or cached == {} or bad_non_studio or stale_low:
             dz_todo.append((k, t["artist"], ct))
     dz_todo = list({x[0]: x for x in dz_todo}.values())
-    print(f"[curate] Stage 1/6 Deezer tracks (misses/non-studio refresh): {len(dz_todo)} to fetch", flush=True)
+    print(f"[curate] Stage 1/6 Deezer tracks (misses/non-studio/refresh): {len(dz_todo)} to fetch", flush=True)
     if dz_todo:
         done_n = 0
 
@@ -2633,13 +2663,20 @@ def build_catalog_master(
                 k, res = fut.result()
                 with lock:
                     if res is not None:
-                        pop_cache["deezer_tracks"][k] = res
+                        prev = pop_cache["deezer_tracks"].get(k)
+                        # Keep higher-ranked match when refreshing (never downgrade a valid hit on transient miss)
+                        if res or not prev:
+                            if not prev or int(res.get("rank") or 0) >= int(prev.get("rank") or 0) or (
+                                prev.get("matched_title") and DEEZER_NON_STUDIO_RE.search(prev["matched_title"])
+                            ):
+                                pop_cache["deezer_tracks"][k] = res
                     done_n += 1
                     if done_n % 80 == 0:
                         _save_cache(pop_cache_path, pop_cache)
+                        print(f"  [deezer-tracks] {done_n}/{len(dz_todo)} ({time.perf_counter()-t0:.0f}s)", flush=True)
         _save_cache(pop_cache_path, pop_cache)
 
-    # Stage 2: Deezer artist info (nb_fan) + limit=100 top tracks (only for prolific/uncached artists)
+    # Stage 2: Deezer artist info (nb_fan) + limit=100 top tracks (refreshes ALL active artists on --refresh-deezer)
     artist_ids = sorted({
         int(v["artist_id"])
         for t in tracks
@@ -2649,8 +2686,11 @@ def build_catalog_master(
     info_todo = [aid for aid in artist_ids if str(aid) not in pop_cache["deezer_artist_info"]]
     top100_todo = [
         aid for aid in artist_ids
-        if str(aid) not in pop_cache["deezer_artists_100"]
-        and (str(aid) not in pop_cache["deezer_artists"] or len(pop_cache["deezer_artists"].get(str(aid)) or []) >= 45)
+        if refresh_deezer
+        or (
+            str(aid) not in pop_cache["deezer_artists_100"]
+            and (str(aid) not in pop_cache["deezer_artists"] or len(pop_cache["deezer_artists"].get(str(aid)) or []) >= 45)
+        )
     ]
     print(f"[curate] Stage 2/6 Deezer artist fans ({len(info_todo)}) + Top-100 ({len(top100_todo)})", flush=True)
     if info_todo:
@@ -2897,15 +2937,23 @@ def build_catalog_master(
         t["mbid"] = str(mb_st.get("mbid") or "") or None
         t["deezer_track_id"] = tid_dz or None
         t["deezer_artist_id"] = aid_dz or None
-        t["deezer_rank"] = int(dz["rank"]) if dz.get("rank") else None
+        dz_rk = int(dz["rank"]) if dz.get("rank") else 0
 
         if aid_dz:
-            pos, atier = match_artist_top(t["title"], tid_dz, fr_top_by_aid.get(str(aid_dz), []))
+            pos, atier, top_it = match_artist_top_item(t["title"], tid_dz, fr_top_by_aid.get(str(aid_dz), []))
+            # Always adopt the artist-top track rank when higher than a compilation search hit!
+            if top_it and int(top_it.get("rank") or 0) > dz_rk:
+                dz_rk = int(top_it["rank"])
+                if top_it.get("id"):
+                    t["deezer_track_id"] = int(top_it["id"])
+                if not t["duration_sec"] and top_it.get("duration"):
+                    t["duration_sec"] = int(top_it["duration"])
             t["artist_rank_pos"] = pos
             t["artist_rank_tier"] = atier
         else:
             t["artist_rank_pos"] = None
             t["artist_rank_tier"] = None
+        t["deezer_rank"] = dz_rk or None
 
         # SNEP certification from cache
         if not skip_snep:
@@ -3252,6 +3300,8 @@ def self_test() -> None:
     fr_same, is_bi_fr = filter_francophone_top(top)
     assert is_bi_fr is False and len(fr_same) == len(top)
     assert match_artist_top("La groupie du pianiste", 0, top) == (1, "top1")
+    pos_g, tier_g, it_g = match_artist_top_item("Les Sunlights des tropiques", 1224711712, [{"id": 1142341, "title": "Les sunlights des tropiques", "rank": 882493}])
+    assert (pos_g, tier_g) == (1, "top1") and it_g and it_g["rank"] == 882493
     assert match_artist_top("Quelques mots d'amour", 0, top) == (3, "top3")
     assert match_artist_top("Chanson française 8", 0, top) == (8, "top10")
     assert match_artist_top("Inconnu Rare", 0, top) == (None, "deep")
@@ -3373,6 +3423,7 @@ def main() -> int:
     parser.add_argument("--fix-metadata", action="store_true", help="Mode legacy : nettoyer artistes/titres et années dans web/data")
     parser.add_argument("--skip-mb", action="store_true", help="Ignorer les nouveaux appels MusicBrainz (utilise le cache MB existant)")
     parser.add_argument("--skip-snep", action="store_true", help="Ignorer l'étape SNEP")
+    parser.add_argument("--refresh-deezer", action="store_true", help="Rafraîchir les tops artistes & titres Deezer depuis une IP FR (anti-cache VPN)")
     parser.add_argument("--workers", type=int, default=6, help="Concurrence réseau (défaut: 6)")
     parser.add_argument("--self-test", action="store_true", help="Exécuter les vérifications unitaires hors-ligne")
     args = parser.parse_args()
@@ -3390,6 +3441,7 @@ def main() -> int:
             workers=args.workers,
             skip_mb=args.skip_mb,
             skip_snep=args.skip_snep,
+            refresh_deezer=args.refresh_deezer,
         )
         if args.apply_curation and not args.dry_run:
             apply_curation(
