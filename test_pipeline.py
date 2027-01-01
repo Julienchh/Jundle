@@ -163,6 +163,38 @@ def main() -> None:
         assert entry2 == entry
         assert sep_calls == 1, f"Cache miss! sep_calls={sep_calls}"
 
+        # Verify catalog_master updates metadata in-place on cache hit (ZERO GPU calls!) and prune_orphan_tracks cleans dead dirs
+        m_path = root / "catalog_master.json"
+        m_path.write_text(json.dumps({
+            "tracks": [{
+                "id": entry["id"], "status": "active",
+                "artist": "Jean-Jacques Test", "title": "Ma Chanson Secrète",
+                "year": 1987, "decade": "1980s",
+                "deezer_rank": 880000, "popularity_tier": "culte", "popularity_pct": 92,
+                "artist_rank_tier": "top1", "artist_rank_pos": 1, "snep_cert": "Diamant",
+            }]
+        }), encoding="utf-8")
+        m_idx = pipeline.load_catalog_master_index(m_path)
+        entry_m = pipeline.process_track(
+            src_path=src_wav,
+            out_data_dir=out_dir,
+            separate_fn=fake_separate,
+            model_name="stub",
+            clip_sec=14.0,
+            enable_year_lookup=False,
+            master_idx=m_idx,
+        )
+        assert entry_m is not None and entry_m["year"] == 1987 and entry_m["popularity_tier"] == "culte"
+        assert entry_m["artist_rank_tier"] == "top1" and entry_m["snep_cert"] == "Diamant"
+        assert sep_calls == 1, f"catalog_master sync must NOT trigger GPU recompute! sep_calls={sep_calls}"
+
+        pipeline.write_catalog(out_dir, [entry_m])
+        orphan_dir = out_dir / "tracks" / "dead00000000"
+        orphan_dir.mkdir(parents=True, exist_ok=True)
+        (orphan_dir / "meta.json").write_text("{}", encoding="utf-8")
+        assert pipeline.prune_orphan_tracks(out_dir) == 1
+        assert not orphan_dir.exists() and (out_dir / "tracks" / entry["id"]).exists()
+
         # Verify manual override invalidates cache and applies custom order
         entry3 = pipeline.process_track(
             src_path=src_wav,

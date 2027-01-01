@@ -120,9 +120,132 @@ def clean_text(text: str) -> str:
 
 
 def _norm_lookup(text: str) -> str:
-    s = unicodedata.normalize("NFD", text or "")
+    s = (text or "").replace("œ", "oe").replace("Œ", "Oe").replace("æ", "ae").replace("Æ", "Ae")
+    s = unicodedata.normalize("NFD", s)
     s = "".join(c for c in s if unicodedata.category(c) != "Mn").lower()
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+MASTER_SYNC_FIELDS = (
+    "artist", "title", "year", "decade",
+    "deezer_rank", "popularity_tier", "popularity_pct",
+    "artist_rank_tier", "artist_rank_pos", "snep_cert",
+)
+_YT_BRACKET_RE = re.compile(r"\[([A-Za-z0-9_-]{11})\]\s*$")
+
+
+def load_catalog_master_index(master_path: Path | None) -> dict[str, dict[str, Any]]:
+    """Load active tracks from data/catalog_master.json indexed by track id, yt_id, and normalized artist||title."""
+    idx: dict[str, dict[str, Any]] = {}
+    if not master_path or not master_path.exists():
+        return idx
+    try:
+        data = json.loads(master_path.read_text(encoding="utf-8"))
+        for t in data.get("tracks", []):
+            if t.get("status") != "active":
+                continue
+            if t.get("id"):
+                idx[f"id:{t['id']}"] = t
+            if t.get("yt_id"):
+                idx[f"yt:{t['yt_id']}"] = t
+            if t.get("artist") and t.get("title"):
+                idx[f"key:{_norm_lookup(t['artist'])}||{_norm_lookup(t['title'])}"] = t
+    except Exception:
+        pass
+    return idx
+
+
+def lookup_master_track(
+    master_idx: dict[str, dict[str, Any]] | None,
+    track_id: str,
+    src_path: Path,
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if not master_idx:
+        return None
+    if f"id:{track_id}" in master_idx:
+        return master_idx[f"id:{track_id}"]
+    m = _YT_BRACKET_RE.search(src_path.stem)
+    if m and f"yt:{m.group(1)}" in master_idx:
+        return master_idx[f"yt:{m.group(1)}"]
+    if meta and meta.get("artist") and meta.get("title"):
+        k = f"key:{_norm_lookup(meta['artist'])}||{_norm_lookup(meta['title'])}"
+        if k in master_idx:
+            return master_idx[k]
+    return None
+
+
+def apply_master_metadata(
+    target: dict[str, Any],
+    master_track: dict[str, Any],
+    override: dict[str, Any] | None = None,
+) -> bool:
+    """Apply canonical metadata from catalog_master.json onto a track entry without invalidating GPU stems."""
+    override = override or {}
+    changed = False
+    for f in MASTER_SYNC_FIELDS:
+        if f in ("artist", "title", "year") and f in override and override[f] is not None:
+            continue
+        val = master_track.get(f)
+        if val is not None:
+            if target.get(f) != val:
+                target[f] = val
+                changed = True
+        elif f in ("deezer_rank", "popularity_tier", "popularity_pct", "artist_rank_tier", "artist_rank_pos", "snep_cert"):
+            if f in target:
+                target.pop(f, None)
+                changed = True
+    return changed
+
+
+def sync_meta_from_master(out_data_dir: Path, master_path: Path) -> dict[str, int]:
+    """Zero-GPU sync of canonical metadata from catalog_master.json into web/data/catalog.json & meta.json."""
+    master = json.loads(master_path.read_text(encoding="utf-8"))
+    active_by_id = {t["id"]: t for t in master.get("tracks", []) if t.get("status") == "active" and t.get("id")}
+    cat_path = out_data_dir / "catalog.json"
+    if not cat_path.exists():
+        return {"kept": 0, "removed": 0, "meta_updated": 0}
+    cat = json.loads(cat_path.read_text(encoding="utf-8"))
+    old_tracks = cat.get("tracks", [])
+    kept: list[dict[str, Any]] = []
+    meta_updated = 0
+    for entry in old_tracks:
+        tid = entry.get("id")
+        mt = active_by_id.get(tid)
+        if mt is None:
+            continue
+        apply_master_metadata(entry, mt)
+        kept.append(entry)
+        mp = out_data_dir / "tracks" / tid / "meta.json"
+        if mp.exists():
+            try:
+                m = json.loads(mp.read_text(encoding="utf-8"))
+                me = m.get("entry")
+                if isinstance(me, dict) and apply_master_metadata(me, mt):
+                    tmp_m = mp.with_suffix(".json.tmp")
+                    tmp_m.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+                    os.replace(tmp_m, mp)
+                    meta_updated += 1
+            except Exception:
+                pass
+    write_catalog(out_data_dir, kept)
+    return {"kept": len(kept), "removed": len(old_tracks) - len(kept), "meta_updated": meta_updated}
+
+
+def prune_orphan_tracks(out_data_dir: Path) -> int:
+    """Remove orphaned web/data/tracks/<id>/ folders no longer referenced by catalog.json."""
+    cat_path = out_data_dir / "catalog.json"
+    tracks_dir = out_data_dir / "tracks"
+    if not cat_path.exists() or not tracks_dir.exists():
+        return 0
+    cat = json.loads(cat_path.read_text(encoding="utf-8"))
+    keep_ids = {str(t["id"]) for t in cat.get("tracks", []) if t.get("id")}
+    removed = 0
+    for child in list(tracks_dir.iterdir()):
+        if child.is_dir() and child.name not in keep_ids:
+            shutil.rmtree(child, ignore_errors=True)
+            removed += 1
+    return removed
 
 
 def _load_known_tracklists() -> list[tuple[str, str, set[str]]]:
@@ -1986,8 +2109,9 @@ def _prepare_track_cpu(
     force: bool = False,
     year_cache_path: Path | None = None,
     enable_year_lookup: bool = True,
+    master_idx: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[str, Any]:
-    """Stage A (CPU-only, thread-safe): cache check, metadata/iTunes lookup, decode & chorus detection."""
+    """Stage A (CPU-only, thread-safe): cache check, canonical master/iTunes metadata, decode & chorus detection."""
     override = override or {}
     if override.get("exclude"):
         return ("excluded", None)
@@ -2010,36 +2134,45 @@ def _prepare_track_cpu(
                 needed = [s["file"] for s in entry["steps"]] + [entry["reveal"]]
                 if all((out_data_dir / rel).exists() for rel in needed):
                     changed = False
-                    if entry.get("artist") == "Inconnu":
-                        fresh_meta = extract_metadata(src_path)
-                        if fresh_meta["artist"] != "Inconnu":
-                            entry["artist"] = fresh_meta["artist"]
-                            entry["title"] = fresh_meta["title"]
-                            changed = True
-                    if enable_year_lookup and "year" not in override:
-                        enr = lookup_itunes_metadata(entry["artist"], entry["title"], year_cache_path)
-                        if entry.get("artist") == "Inconnu" and enr.get("artist"):
-                            entry["artist"] = enr["artist"]
-                            if enr.get("title"):
-                                entry["title"] = enr["title"]
-                            changed = True
-                        if enr.get("year") is not None:
-                            best_yr = min(entry["year"], enr["year"]) if entry.get("year") else enr["year"]
-                            if best_yr != entry.get("year"):
-                                entry["year"] = best_yr
-                                entry["decade"] = f"{(best_yr // 10) * 10}s"
+                    mt = lookup_master_track(master_idx, track_id, src_path, entry)
+                    if mt is not None:
+                        changed = apply_master_metadata(entry, mt, override)
+                    else:
+                        if entry.get("artist") == "Inconnu":
+                            fresh_meta = extract_metadata(src_path)
+                            if fresh_meta["artist"] != "Inconnu":
+                                entry["artist"] = fresh_meta["artist"]
+                                entry["title"] = fresh_meta["title"]
                                 changed = True
+                        if enable_year_lookup and "year" not in override:
+                            enr = lookup_itunes_metadata(entry["artist"], entry["title"], year_cache_path)
+                            if entry.get("artist") == "Inconnu" and enr.get("artist"):
+                                entry["artist"] = enr["artist"]
+                                if enr.get("title"):
+                                    entry["title"] = enr["title"]
+                                changed = True
+                            if enr.get("year") is not None:
+                                best_yr = min(entry["year"], enr["year"]) if entry.get("year") else enr["year"]
+                                if best_yr != entry.get("year"):
+                                    entry["year"] = best_yr
+                                    entry["decade"] = f"{(best_yr // 10) * 10}s"
+                                    changed = True
                     if changed:
-                        meta_path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+                        tmp_m = meta_path.with_suffix(".json.tmp")
+                        tmp_m.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+                        os.replace(tmp_m, meta_path)
                     return ("cached", entry)
         except Exception:
             pass
 
     meta = extract_metadata(src_path)
+    mt = lookup_master_track(master_idx, track_id, src_path, meta)
+    if mt is not None:
+        apply_master_metadata(meta, mt, override)
     for k in ("artist", "title", "year"):
         if k in override and override[k] is not None:
             meta[k] = override[k]
-    if enable_year_lookup and "year" not in override:
+    if mt is None and enable_year_lookup and "year" not in override:
         enr = lookup_itunes_metadata(meta["artist"], meta["title"], year_cache_path)
         if meta.get("artist") == "Inconnu" and enr.get("artist"):
             meta["artist"] = enr["artist"]
@@ -2504,6 +2637,9 @@ def _export_track_cpu(
         "reveal": reveal_rel,
         "quality_warning": prep["quality_warning"],
     }
+    for ck in ("deezer_rank", "popularity_tier", "popularity_pct", "artist_rank_tier", "artist_rank_pos", "snep_cert"):
+        if meta.get(ck) is not None:
+            entry[ck] = meta[ck]
     tmp_meta = meta_path.with_suffix(".json.tmp")
     tmp_meta.write_text(
         json.dumps(
@@ -2535,6 +2671,7 @@ def process_track(
     year_cache_path: Path | None = None,
     enable_year_lookup: bool = True,
     vocal_separate_fn: Callable[[Any, Path], dict[str, np.ndarray]] | None = None,
+    master_idx: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Process a single source track into cumulative m4a steps and return its catalog entry."""
     status, payload = _prepare_track_cpu(
@@ -2546,6 +2683,7 @@ def process_track(
         force=force,
         year_cache_path=year_cache_path,
         enable_year_lookup=enable_year_lookup,
+        master_idx=master_idx,
     )
     if status == "excluded":
         return None
@@ -2603,11 +2741,14 @@ def _is_settled_for_processing(src: Path, settle_sec: float) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bandle FR — Pipeline audio IA hors-ligne")
-    parser.add_argument("input_dir", type=Path, help="Dossier contenant les morceaux sources")
+    parser.add_argument("input_dir", type=Path, nargs="?", help="Dossier contenant les morceaux sources")
     parser.add_argument("--out", type=Path, default=Path("web/data"), help="Dossier de sortie (catalog.json + tracks/)")
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"Modèle audio-separator (défaut: {DEFAULT_MODEL})")
     parser.add_argument("--models-dir", type=Path, default=Path(".models"), help="Cache local des modèles IA")
     parser.add_argument("--overrides", type=Path, default=Path("overrides.json"), help="Fichier JSON de recalages manuels")
+    parser.add_argument("--catalog-master", type=Path, default=Path("data/catalog_master.json"), help="Catalogue maître canonique JSON (0 appel iTunes si présent)")
+    parser.add_argument("--sync-meta", action="store_true", help="Synchroniser les métadonnées depuis catalog_master.json vers web/data sans GPU")
+    parser.add_argument("--prune-tracks", action="store_true", help="Supprimer les dossiers web/data/tracks/<id>/ orphelins absents de catalog.json")
     parser.add_argument("--clip-sec", type=float, default=TARGET_LOOP_SEC, help=f"Durée cible des extraits en secondes (défaut: {TARGET_LOOP_SEC:.0f})")
     parser.add_argument("--limit", type=int, default=0, help="Limiter au N premiers morceaux (0 = tous)")
     parser.add_argument("--top-level", action="store_true", help="Ne scanner que la racine de input_dir (ignorer les sous-dossiers)")
@@ -2618,13 +2759,33 @@ def main() -> int:
     parser.add_argument("--show-titles", action="store_true", help="Afficher artiste/titre dans la console (sinon mode aveugle)")
     args = parser.parse_args()
 
-    if not args.input_dir.exists():
+    if args.sync_meta:
+        if not args.catalog_master.exists():
+            print(f"Erreur : catalogue maître introuvable : {args.catalog_master}", file=sys.stderr)
+            return 1
+        res = sync_meta_from_master(args.out, args.catalog_master)
+        print(f"[sync-meta] {args.catalog_master} -> {args.out}: {json.dumps(res)}", flush=True)
+        if args.prune_tracks:
+            n_pruned = prune_orphan_tracks(args.out)
+            print(f"[prune-tracks] {n_pruned} dossier(s) orphelin(s) supprimé(s) de {args.out / 'tracks'}", flush=True)
+        return 0
+
+    if args.prune_tracks and args.input_dir is None:
+        n_pruned = prune_orphan_tracks(args.out)
+        print(f"[prune-tracks] {n_pruned} dossier(s) orphelin(s) supprimé(s) de {args.out / 'tracks'}", flush=True)
+        return 0
+
+    if not args.input_dir or not args.input_dir.exists():
         print(f"Erreur : dossier introuvable : {args.input_dir}", file=sys.stderr)
         return 1
 
     overrides: dict[str, Any] = {}
     if args.overrides.exists():
         overrides = json.loads(args.overrides.read_text(encoding="utf-8"))
+
+    master_idx = load_catalog_master_index(args.catalog_master)
+    if master_idx:
+        print(f"Catalogue maître chargé ({args.catalog_master}) — métadonnées canoniques actives.", flush=True)
 
     initial_files = find_audio_files(args.input_dir, recursive=not args.top_level)
     if not initial_files and not args.watch:
@@ -2737,6 +2898,7 @@ def main() -> int:
                         args.force,
                         year_cache,
                         not args.no_year_lookup,
+                        master_idx,
                     )
                     pre_window.append((idx, tid, label, fut))
 
@@ -2812,6 +2974,9 @@ def main() -> int:
         if len(pruned) != len(entries_by_id):
             entries_by_id = pruned
             cat_path = write_catalog(args.out, list(entries_by_id.values()))
+        if args.prune_tracks:
+            n_pruned = prune_orphan_tracks(args.out)
+            print(f"[prune-tracks] {n_pruned} dossier(s) orphelin(s) supprimé(s) de {args.out / 'tracks'}", flush=True)
 
     entries = list(entries_by_id.values())
     flagged = [e for e in entries if e.get("quality_warning")]

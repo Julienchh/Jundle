@@ -1,0 +1,1028 @@
+{
+  "_comment": "Manual source-of-truth overrides (never overwritten by scripts). Keys use normalized 'artist||title'.",
+  "pinned": [
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Quand la musique est bonne",
+      "key": "jean jacques goldman||quand la musique est bonne"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Je te donne",
+      "key": "jean jacques goldman||je te donne"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "À nos actes manqués",
+      "key": "jean jacques goldman||a nos actes manques"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Envole-moi",
+      "key": "jean jacques goldman||envole moi"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Là-bas",
+      "key": "jean jacques goldman||la bas"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Au bout de mes rêves",
+      "key": "jean jacques goldman||au bout de mes reves"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Comme toi",
+      "key": "jean jacques goldman||comme toi"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Né en 17 à Leidenstadt",
+      "key": "jean jacques goldman||ne en 17 a leidenstadt"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Puisque tu pars",
+      "key": "jean jacques goldman||puisque tu pars"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Il changeait la vie",
+      "key": "jean jacques goldman||il changeait la vie"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Et l'on n'y peut rien",
+      "key": "jean jacques goldman||et l on n y peut rien"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Pas toi",
+      "key": "jean jacques goldman||pas toi"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Je marche seul",
+      "key": "jean jacques goldman||je marche seul"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Encore un matin",
+      "key": "jean jacques goldman||encore un matin"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "On ira",
+      "key": "jean jacques goldman||on ira"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Un, deux, trois",
+      "key": "jean jacques goldman||un deux trois"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Bonne idée",
+      "key": "jean jacques goldman||bonne idee"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "La vie par procuration",
+      "key": "jean jacques goldman||la vie par procuration"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Il suffira d'un signe",
+      "key": "jean jacques goldman||il suffira d un signe"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Famille",
+      "key": "jean jacques goldman||famille"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Juste après",
+      "key": "jean jacques goldman||juste apres"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Tournent les violons",
+      "key": "jean jacques goldman||tournent les violons"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Elle a fait un bébé toute seule",
+      "key": "jean jacques goldman||elle a fait un bebe toute seule"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Ensemble",
+      "key": "jean jacques goldman||ensemble"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Je ne vous parlerai pas d'elle",
+      "key": "jean jacques goldman||je ne vous parlerai pas d elle"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Sache que je",
+      "key": "jean jacques goldman||sache que je"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "C'est pas d'l'amour",
+      "key": "jean jacques goldman||c est pas d l amour"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "C'est ta chance",
+      "key": "jean jacques goldman||c est ta chance"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Rouge",
+      "key": "jean jacques goldman||rouge"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Nos mains",
+      "key": "jean jacques goldman||nos mains"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Chanson sur ma drôle de vie",
+      "key": "veronique sanson||chanson sur ma drole de vie"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Amoureuse",
+      "key": "veronique sanson||amoureuse"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Besoin de personne",
+      "key": "veronique sanson||besoin de personne"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Rien que de l'eau",
+      "key": "veronique sanson||rien que de l eau"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Ma révérence",
+      "key": "veronique sanson||ma reverence"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Vancouver",
+      "key": "veronique sanson||vancouver"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Bahia",
+      "key": "veronique sanson||bahia"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Une nuit sur son épaule",
+      "key": "veronique sanson||une nuit sur son epaule"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Comme je l'imagine",
+      "key": "veronique sanson||comme je l imagine"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Bernard's Song (Il n'est de nulle part)",
+      "key": "veronique sanson||bernard s song"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Le Maudit",
+      "key": "veronique sanson||le maudit"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Et je l'appelle encore",
+      "key": "veronique sanson||et je l appelle encore"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Je me suis tellement manquée",
+      "key": "veronique sanson||je me suis tellement manquee"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Le temps est assassin",
+      "key": "veronique sanson||le temps est assassin"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "On m'attend là-bas",
+      "key": "veronique sanson||on m attend la bas"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Alia Soûza",
+      "key": "veronique sanson||alia souza"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "J'ai eu envie de vous revoir",
+      "key": "veronique sanson||j ai eu envie de vous revoir"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "L'irréparable",
+      "key": "veronique sanson||l irreparable"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Un être idéal",
+      "key": "veronique sanson||un etre ideal"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Celui qui n'essaie pas (ne se trompe qu'une seule fois)",
+      "key": "veronique sanson||celui qui n essaie pas"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Toute une vie sans te voir",
+      "key": "veronique sanson||toute une vie sans te voir"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Étrange comédie",
+      "key": "veronique sanson||etrange comedie"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Je serai là",
+      "key": "veronique sanson||je serai la"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Mi-maître, mi-esclave",
+      "key": "veronique sanson||mi maitre mi esclave"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "C'est long, c'est court",
+      "key": "veronique sanson||c est long c est court"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Y'a pas de doute, il faut que je m'en aille",
+      "key": "veronique sanson||y a pas de doute il faut que je m en aille"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Mortelles pensées",
+      "key": "veronique sanson||mortelles pensees"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Allah",
+      "key": "veronique sanson||allah"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Mon voisin",
+      "key": "veronique sanson||mon voisin"
+    },
+    {
+      "artist": "Véronique Sanson",
+      "title": "Visiteur et voyageur",
+      "key": "veronique sanson||visiteur et voyageur"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Ella, elle l'a",
+      "key": "france gall||ella elle l a"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Il jouait du piano debout",
+      "key": "france gall||il jouait du piano debout"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Résiste",
+      "key": "france gall||resiste"
+    },
+    {
+      "artist": "France Gall",
+      "title": "La déclaration d'amour",
+      "key": "france gall||la declaration d amour"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Si maman si",
+      "key": "france gall||si maman si"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Poupée de cire, poupée de son",
+      "key": "france gall||poupee de cire poupee de son"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Évidemment",
+      "key": "france gall||evidemment"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Musique",
+      "key": "france gall||musique"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Débranche",
+      "key": "france gall||debranche"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Babacar",
+      "key": "france gall||babacar"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Laisse tomber les filles",
+      "key": "france gall||laisse tomber les filles"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Monopolis",
+      "key": "france gall||monopolis"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Cézanne peint",
+      "key": "france gall||cezanne peint"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Quand on n'a plus rien à perdre",
+      "key": "france gall||quand on n a plus rien a perdre"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Besoin d'amour",
+      "key": "france gall||besoin d amour"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Donner pour donner",
+      "key": "france gall||donner pour donner"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Sacré Charlemagne",
+      "key": "france gall||sacre charlemagne"
+    },
+    {
+      "artist": "France Gall",
+      "title": "La chanson d'Azima",
+      "key": "france gall||la chanson d azima"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Ce soir je ne dors pas",
+      "key": "france gall||ce soir je ne dors pas"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Calypso",
+      "key": "france gall||calypso"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Tout pour la musique",
+      "key": "france gall||tout pour la musique"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Comment lui dire",
+      "key": "france gall||comment lui dire"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Hong-Kong Star",
+      "key": "france gall||hong kong star"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Samba Mambo",
+      "key": "france gall||samba mambo"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Mais aime-la",
+      "key": "france gall||mais aime la"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Les sucettes",
+      "key": "france gall||les sucettes"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Papillon de nuit",
+      "key": "france gall||papillon de nuit"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Annie donne",
+      "key": "france gall||annie donne"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Bébé requin",
+      "key": "france gall||bebe requin"
+    },
+    {
+      "artist": "France Gall",
+      "title": "Viens je t'emmène",
+      "key": "france gall||viens je t emmene"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "La groupie du pianiste",
+      "key": "michel berger||la groupie du pianiste"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Le paradis blanc",
+      "key": "michel berger||le paradis blanc"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Quelques mots d'amour",
+      "key": "michel berger||quelques mots d amour"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Vivre",
+      "key": "michel berger||vivre"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Chanter pour ceux qui sont loin de chez eux",
+      "key": "michel berger||chanter pour ceux qui sont loin de chez eux"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Seras-tu là",
+      "key": "michel berger||seras tu la"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Les princes des villes",
+      "key": "michel berger||les princes des villes"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Ça balance pas mal à Paris",
+      "key": "michel berger||ca balance pas mal a paris"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Celui qui chante",
+      "key": "michel berger||celui qui chante"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "La minute de silence",
+      "key": "michel berger||la minute de silence"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Mademoiselle Chang",
+      "key": "michel berger||mademoiselle chang"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Lumière du jour",
+      "key": "michel berger||lumiere du jour"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Pour me comprendre",
+      "key": "michel berger||pour me comprendre"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Y'a pas de honte",
+      "key": "michel berger||y a pas de honte"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Laissez passer les rêves",
+      "key": "michel berger||laissez passer les reves"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Superficiel et léger",
+      "key": "michel berger||superficiel et leger"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Mon piano danse",
+      "key": "michel berger||mon piano danse"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Voyou",
+      "key": "michel berger||voyou"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Diego libre dans sa tête",
+      "key": "michel berger||diego libre dans sa tete"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "La lettre",
+      "key": "michel berger||la lettre"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Je reviens de loin",
+      "key": "michel berger||je reviens de loin"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "La petite de Calmette",
+      "key": "michel berger||la petite de calmette"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Message personnel",
+      "key": "michel berger||message personnel"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Écoute la musique (Quelle consolation fantastique)",
+      "key": "michel berger||ecoute la musique"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Si tu plonges",
+      "key": "michel berger||si tu plonges"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Mon fils rira du Rock'n'Roll",
+      "key": "michel berger||mon fils rira du rock n roll"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "À quoi il sert",
+      "key": "michel berger||a quoi il sert"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "À moitié, à demi, pas du tout",
+      "key": "michel berger||a moitie a demi pas du tout"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Tant d'amour perdu",
+      "key": "michel berger||tant d amour perdu"
+    },
+    {
+      "artist": "Michel Berger",
+      "title": "Jamais partir",
+      "key": "michel berger||jamais partir"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Pour que tu m'aimes encore",
+      "key": "celine dion||pour que tu m aimes encore"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Le ballet",
+      "key": "celine dion||le ballet"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Regarde-moi",
+      "key": "celine dion||regarde moi"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Je sais pas",
+      "key": "celine dion||je sais pas"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "La mémoire d'Abraham",
+      "key": "celine dion||la memoire d abraham"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Cherche encore",
+      "key": "celine dion||cherche encore"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Destin",
+      "key": "celine dion||destin"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Les derniers seront les premiers",
+      "key": "celine dion||les derniers seront les premiers"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "J'irai où tu iras",
+      "key": "celine dion||j irai ou tu iras"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "J'attendais",
+      "key": "celine dion||j attendais"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Prière païenne",
+      "key": "celine dion||priere paienne"
+    },
+    {
+      "artist": "Céline Dion",
+      "title": "Vole",
+      "key": "celine dion||vole"
+    },
+    {
+      "artist": "Francis Cabrel",
+      "title": "Sarbacane",
+      "key": "francis cabrel||sarbacane"
+    },
+    {
+      "artist": "Francis Cabrel",
+      "title": "Dur comme fer",
+      "key": "francis cabrel||dur comme fer"
+    },
+    {
+      "artist": "Francis Cabrel",
+      "title": "Madame n'aime pas",
+      "key": "francis cabrel||madame n aime pas"
+    },
+    {
+      "artist": "Francis Cabrel",
+      "title": "Tourner les hélicos",
+      "key": "francis cabrel||tourner les helicos"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Sans un mot",
+      "key": "jean jacques goldman||sans un mot"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Plus fort",
+      "key": "jean jacques goldman||plus fort"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Jeanine médicament blues",
+      "key": "jean jacques goldman||jeanine medicament blues"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Minoritaire",
+      "key": "jean jacques goldman||minoritaire"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Le coureur",
+      "key": "jean jacques goldman||le coureur"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Quelque chose de bizarre",
+      "key": "jean jacques goldman||quelque chose de bizarre"
+    },
+    {
+      "artist": "Jean-Jacques Goldman",
+      "title": "Compte pas sur moi",
+      "key": "jean jacques goldman||compte pas sur moi"
+    },
+    {
+      "artist": "Eddy Mitchell",
+      "title": "On veut des légendes",
+      "key": "eddy mitchell||on veut des legendes"
+    },
+    {
+      "artist": "Eddy Mitchell",
+      "title": "Nashville ou Belleville",
+      "key": "eddy mitchell||nashville ou belleville"
+    },
+    {
+      "artist": "Johnny Hallyday",
+      "title": "Toute la musique que j'aime",
+      "key": "johnny hallyday||toute la musique que j aime"
+    },
+    {
+      "artist": "Johnny Hallyday",
+      "title": "De l'amour",
+      "key": "johnny hallyday||de l amour"
+    },
+    {
+      "artist": "Bénabar",
+      "title": "Paris by Night",
+      "key": "benabar||paris by night"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Saga Africa",
+      "key": "yannick noah||saga africa"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Simon Papa Tara",
+      "key": "yannick noah||simon papa tara"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Les Lionnes",
+      "key": "yannick noah||les lionnes"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "La Voix des sages (No More Fighting)",
+      "key": "yannick noah||la voix des sages no more fighting"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Ose",
+      "key": "yannick noah||ose"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Mon Eldorado (Du soleil...)",
+      "key": "yannick noah||mon eldorado du soleil"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Métis(se)",
+      "key": "yannick noah||metis se"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Donne-moi une vie",
+      "key": "yannick noah||donne moi une vie"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Aux arbres citoyens",
+      "key": "yannick noah||aux arbres citoyens"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Destination ailleurs",
+      "key": "yannick noah||destination ailleurs"
+    },
+    {
+      "artist": "Yannick Noah",
+      "title": "Angela",
+      "key": "yannick noah||angela"
+    },
+    {
+      "artist": "Francis Cabrel",
+      "title": "Les Murs de poussière",
+      "key": "francis cabrel||les murs de poussiere"
+    },
+    {
+      "artist": "Francis Cabrel",
+      "title": "Samedi soir sur la terre",
+      "key": "francis cabrel||samedi soir sur la terre"
+    },
+    {
+      "artist": "Michel Sardou",
+      "title": "Je viens du Sud",
+      "key": "michel sardou||je viens du sud"
+    },
+    {
+      "artist": "Michel Sardou",
+      "title": "J'habite en France",
+      "key": "michel sardou||j habite en france"
+    },
+    {
+      "artist": "Johnny Hallyday",
+      "title": "J'ai oublié de vivre",
+      "key": "johnny hallyday||j ai oublie de vivre"
+    },
+    {
+      "artist": "Johnny Hallyday",
+      "title": "Le Chanteur abandonné",
+      "key": "johnny hallyday||le chanteur abandonne"
+    },
+    {
+      "artist": "Johnny Hallyday",
+      "title": "Oh ! Ma jolie Sarah",
+      "key": "johnny hallyday||oh ma jolie sarah"
+    },
+    {
+      "artist": "Eddy Mitchell",
+      "title": "Vieille Canaille",
+      "key": "eddy mitchell||vieille canaille"
+    },
+    {
+      "artist": "Eddy Mitchell",
+      "title": "M'man",
+      "key": "eddy mitchell||m man"
+    },
+    {
+      "artist": "Alain Souchon",
+      "title": "Quand j'serai K.O.",
+      "key": "alain souchon||quand j serai k o"
+    },
+    {
+      "artist": "Alain Souchon",
+      "title": "Rame",
+      "key": "alain souchon||rame"
+    },
+    {
+      "artist": "Laurent Voulzy",
+      "title": "Les Nuits sans Kim Wilde",
+      "key": "laurent voulzy||les nuits sans kim wilde"
+    },
+    {
+      "artist": "Laurent Voulzy",
+      "title": "Paradoxal Système",
+      "key": "laurent voulzy||paradoxal systeme"
+    },
+    {
+      "artist": "Renaud",
+      "title": "Putain de camion",
+      "key": "renaud||putain de camion"
+    },
+    {
+      "artist": "Renaud",
+      "title": "C'est quand qu'on va où ?",
+      "key": "renaud||c est quand qu on va ou"
+    },
+    {
+      "artist": "Julien Clerc",
+      "title": "La Cavalerie",
+      "key": "julien clerc||la cavalerie"
+    },
+    {
+      "artist": "Julien Clerc",
+      "title": "Lili voulait aller danser",
+      "key": "julien clerc||lili voulait aller danser"
+    },
+    {
+      "artist": "Michel Polnareff",
+      "title": "Tous les bateaux, tous les oiseaux",
+      "key": "michel polnareff||tous les bateaux tous les oiseaux"
+    },
+    {
+      "artist": "Jacques Dutronc",
+      "title": "La Fille du Père Noël",
+      "key": "jacques dutronc||la fille du pere noel"
+    },
+    {
+      "artist": "Georges Brassens",
+      "title": "Fernande",
+      "key": "georges brassens||fernande"
+    },
+    {
+      "artist": "Georges Brassens",
+      "title": "Auprès de mon arbre",
+      "key": "georges brassens||aupres de mon arbre"
+    },
+    {
+      "artist": "Édith Piaf",
+      "title": "Les Amants d'un jour",
+      "key": "edith piaf||les amants d un jour"
+    },
+    {
+      "artist": "Édith Piaf",
+      "title": "L'Homme à la moto",
+      "key": "edith piaf||l homme a la moto"
+    },
+    {
+      "artist": "Calogero",
+      "title": "C'est dit",
+      "key": "calogero||c est dit"
+    },
+    {
+      "artist": "Florent Pagny",
+      "title": "Châtelet les Halles",
+      "key": "florent pagny||chatelet les halles"
+    },
+    {
+      "artist": "Pascal Obispo",
+      "title": "Sa raison d'être",
+      "key": "pascal obispo||sa raison d etre"
+    },
+    {
+      "artist": "Bénabar",
+      "title": "Quatre murs et un toit",
+      "key": "benabar||quatre murs et un toit"
+    },
+    {
+      "artist": "Mylène Farmer",
+      "title": "Maman a tort",
+      "key": "mylene farmer||maman a tort"
+    },
+    {
+      "artist": "Indochine",
+      "title": "Marilyn",
+      "key": "indochine||marilyn"
+    },
+    {
+      "artist": "Mickaël Miro",
+      "title": "L'Horloge tourne",
+      "key": "mickael miro||l horloge tourne"
+    },
+    {
+      "artist": "Roméo et Juliette",
+      "title": "Vérone",
+      "key": "romeo et juliette||verone"
+    }
+  ],
+  "excluded": [],
+  "years": {
+    "bobby lapointe||ta katie t a quitte": 1964,
+    "carlos||papayou": 1983,
+    "claude francois||je vais a rio": 1977,
+    "dionysos||song for jedi": 2002,
+    "dionysos||tais toi mon coeur": 2007,
+    "eddy mitchell||m man": 1987,
+    "eddy mitchell||vieille canaille": 1986,
+    "edith piaf||les amants d un jour": 1956,
+    "etienne daho||bleu comme toi": 1988,
+    "etienne daho||le premier jour du reste de ta vie": 1998,
+    "france gall||donner pour donner": 1980,
+    "georges brassens||aupres de mon arbre": 1955,
+    "georges brassens||brave margot": 1953,
+    "henri salvador||une chanson douce": 1950,
+    "il etait une fois||viens faire un tour sous la pluie": 1975,
+    "jean ferrat||c est beau la vie": 1963,
+    "jean jacques lafon||le geant de papier": 1985,
+    "joe dassin||salut les amoureux": 1972,
+    "johnny hallyday||le chanteur abandonne": 1985,
+    "johnny hallyday||ma gueule": 1979,
+    "johnny hallyday||souvenirs souvenirs": 1960,
+    "joyce jonathan||pas besoin de toi": 2010,
+    "julien clerc||la cavalerie": 1968,
+    "julien clerc||lili voulait aller danser": 1982,
+    "juliette armanet||l amour en solitaire": 2017,
+    "la compagnie creole||c est bon pour le moral": 1982,
+    "la rue ketanou||les hommes que j aime": 2002,
+    "la rue ketanou||ma faute a toi": 2004,
+    "les demoiselles de rochefort||chanson des jumelles": 1967,
+    "les ogres de barback||rue de panam": 1997,
+    "les rita mitsouko||le petit train": 1988,
+    "louane||avenir": 2014,
+    "louane||je vole": 2014,
+    "louane||jour 1": 2014,
+    "michel berger||jamais partir": 1992,
+    "michel berger||la petite de calmette": 1992,
+    "michel fugain||fais comme l oiseau": 1972,
+    "michel jonasz||les vacances au bord de la mer": 1975,
+    "michel polnareff||tous les bateaux tous les oiseaux": 1969,
+    "michel polnareff||tout tout pour ma cherie": 1969,
+    "muriel dacq||tropique": 1985,
+    "mylene farmer||je t aime melancolie": 1991,
+    "mylene farmer||libertine": 1986,
+    "mylene farmer||maman a tort": 1984,
+    "mylene farmer||oui mais non": 2010,
+    "odezenne||bouche a levres": 2015,
+    "pascal obispo||sa raison d etre": 1998,
+    "patrick bruel||mon amant de saint jean": 2002,
+    "patrick bruel||qui a le droit": 1991,
+    "renaud||chanson pour pierrot": 1979,
+    "renaud||la ballade nord irlandaise": 1991,
+    "romeo et juliette||verone": 2000,
+    "serge reggiani||ma liberte": 1967,
+    "serge reggiani||votre fille a vingt ans": 1967,
+    "sheila||bang bang": 1966,
+    "sheila||vous les copains je ne vous oublierai jamais": 1964,
+    "tryo||ce que l on s aime": 2008,
+    "tryo||greenwashing": 2012,
+    "veronique sanson||bahia": 1972,
+    "veronique sanson||bernard s song il n est de nulle part": 1977,
+    "veronique sanson||celui qui n essaie pas ne se trompe qu une seule fois": 1979,
+    "veronique sanson||comme je l imagine": 1972,
+    "veronique sanson||etrange comedie": 1976,
+    "veronique sanson||le temps est assassin": 1985,
+    "veronique sanson||mon voisin": 1992,
+    "veronique sanson||on m attend la bas": 1974,
+    "veronique sanson||un etre ideal": 1998,
+    "yves montand||les feuilles mortes": 1949,
+    "zazie||larsen": 1995
+  },
+  "audio": {}
+}
