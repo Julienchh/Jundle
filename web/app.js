@@ -43,6 +43,7 @@
     popularities: [],
     minSteps: 0,
     playedIds: [],
+    playedKeys: [],
     players: [],
   };
 
@@ -86,12 +87,14 @@
     catalog: [],
     cachedTrackIds: new Set(),
     prefetchedTrackIds: new Set(),
+    sessionSeenIds: new Set(),
     upNext: [],
     roundHistory: [],
     prefs: loadPrefs(),
     round: 0,
     track: null,
     unlockedStep: 0,
+    solvedAtStep: 0,
     playingStep: 0,
     revealed: false,
     guesses: [],
@@ -99,6 +102,7 @@
     isPlaying: false,
     adminOpen: false,
     adminFilter: "all",
+    activeTab: "play",
     filterDirty: false,
     dlAbort: null,
   };
@@ -127,7 +131,7 @@
   let fullAudioUnlocked = false;
 
   // Tiny silent looping WAV anchor so Android/iOS Bluetooth & steering-wheel MediaSession stay active
-  const keepAliveAudio = (() => {
+  const SILENT_WAV_URL = (() => {
     const numSamples = 8000;
     const buf = new ArrayBuffer(44 + numSamples);
     const v = new DataView(buf);
@@ -137,28 +141,47 @@
     v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
     w(36, "data"); v.setUint32(40, numSamples, true);
     new Uint8Array(buf, 44).fill(128);
-    const a = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
+    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  })();
+
+  const keepAliveAudio = (() => {
+    const a = new Audio(SILENT_WAV_URL);
     a.loop = true;
     a.volume = 0.01;
     return a;
   })();
 
-  function ensureAudioCtx() {
-    if (!fullAudioUnlocked) {
-      fullAudioUnlocked = true;
-      // Unlock <audio> gesture once on mobile browsers so async full-song handoff always plays
-      try {
-        fullAudio.muted = true;
-        const p = fullAudio.play();
-        if (p && p.then) {
-          p.then(() => { fullAudio.pause(); fullAudio.muted = false; }).catch(() => { fullAudio.muted = false; });
-        } else {
+  function unlockFullAudioElement() {
+    if (fullAudioUnlocked || fullMode || fullWantPlay) return;
+    // Play a real silent WAV blob synchronously inside a user gesture so mobile browsers
+    // genuinely grant autoplay permission to fullAudio (empty src rejects with NotSupportedError!).
+    if (!fullAudio.getAttribute("src")) {
+      fullAudio.src = SILENT_WAV_URL;
+    }
+    try {
+      fullAudio.muted = true;
+      const p = fullAudio.play();
+      if (p && p.then) {
+        p.then(() => {
+          fullAudioUnlocked = true;
+          if (!fullMode) {
+            fullAudio.pause();
+            fullAudio.muted = false;
+          }
+        }).catch(() => {
           fullAudio.muted = false;
-        }
-      } catch {
+        });
+      } else {
+        fullAudioUnlocked = true;
         fullAudio.muted = false;
       }
+    } catch {
+      fullAudio.muted = false;
     }
+  }
+
+  function ensureAudioCtx() {
+    unlockFullAudioElement();
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Ctx();
@@ -167,6 +190,24 @@
       analyser.smoothingTimeConstant = 0.78;
       analyser.connect(audioCtx.destination);
       freqData = new Uint8Array(analyser.frequencyBinCount);
+      // Sync UI cleanly if the OS suspends audio (phone call, GPS prompt, Bluetooth drop)
+      audioCtx.addEventListener("statechange", () => {
+        if (!fullMode && state.isPlaying && audioCtx && audioCtx.state !== "running") {
+          pausedOffset = currentPlaybackOffset();
+          fadeOutAndStop(activeSource, activeGain, 0.01);
+          activeSource = null;
+          activeGain = null;
+          state.isPlaying = false;
+          keepAliveAudio.pause();
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+          resetVuMeter();
+          renderPlayButton();
+          scheduleBroadcast();
+        }
+      });
     }
     if (audioCtx.state === "suspended") {
       audioCtx.resume().catch(() => {});
@@ -290,6 +331,12 @@
     try {
       buf = await loadBuffer(url);
     } catch {
+      if (token === playToken && !fullMode) {
+        if (el.stepHint && !state.revealed) {
+          el.stepHint.textContent = "Impossible de charger cette piste (vérifiez la connexion)";
+        }
+        renderPlayButton();
+      }
       return;
     }
     if (token !== playToken || fullMode) return;
@@ -350,6 +397,7 @@
       if (!Array.isArray(merged.decades)) merged.decades = [];
       if (!Array.isArray(merged.popularities)) merged.popularities = [];
       if (!Array.isArray(merged.playedIds)) merged.playedIds = [];
+      if (!Array.isArray(merged.playedKeys)) merged.playedKeys = [];
       if (!Array.isArray(merged.players)) merged.players = [];
       return merged;
     } catch {
@@ -460,18 +508,46 @@
       .trim();
   }
 
+  // Collapse apostrophes & spaces so "laime", "cest", "lenvie" match "l'aime", "c'est", "l'envie"
+  function compactNorm(str) {
+    return norm(str).replace(/\s+/g, "");
+  }
+
+  function trackCanonKey(track) {
+    if (!track) return "";
+    return `${norm(track.artist)}||${norm(displayTitle(track.title, track.artist))}`;
+  }
+
+  function isTrackPlayed(track) {
+    if (!track) return false;
+    if (state.prefs.playedIds.includes(track.id)) return true;
+    const key = trackCanonKey(track);
+    return Boolean(key && state.prefs.playedKeys.includes(key));
+  }
+
+  // Split collaborations on feat/ft/comma/slash (keep real band names like "Bigflo & Oli" or "Émile & Images" intact)
+  const COLLAB_SPLIT_RE = /\s*(?:,|，|\/|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bavec\b|\bwith\b)\s*/i;
+  const ARTIST_MATCH_SPLIT_RE = /\s*(?:&|,|，|\/|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bavec\b|\bwith\b|\bet\b)\s*/i;
+  const GENERIC_FIRST_NAMES = new Set([
+    "jean", "michel", "marie", "pierre", "paul", "jacques", "alain", "franck", "frank",
+    "claude", "marc", "luc", "julien", "david", "daniel", "patrick", "pascal", "philippe",
+    "france", "paris", "claire", "anne", "sophie", "celine", "laurent", "nicolas", "christophe",
+    "airs", "attaque", "bande", "freres", "soeurs", "enfants", "filles", "garcons", "les", "des",
+  ]);
+
   function splitArtists(artistStr) {
     return (artistStr || "")
-      .split(/\s*(?:&|,|，|\/|\bfeat\.?\b|\bft\.?\b|\bet\b)\s*/i)
+      .split(ARTIST_MATCH_SPLIT_RE)
       .map(norm)
       .filter((s) => s.length >= 1);
   }
 
   function rawSplitArtists(artistStr) {
-    return (artistStr || "")
-      .split(/\s*(?:&|,|，|\/|\bfeat\.?\b|\bft\.?\b|\bet\b)\s*/i)
+    const parts = (artistStr || "")
+      .split(COLLAB_SPLIT_RE)
       .map((s) => s.trim())
-      .filter((s) => s.length >= 2);
+      .filter((s) => norm(s).length >= 1);
+    return parts.length > 0 ? parts : [(artistStr || "").trim()].filter(Boolean);
   }
 
   function trackMatchesArtist(trackArtist, selectedArtist) {
@@ -507,13 +583,20 @@
   }
 
   function artistsMatch(artistA, artistB) {
+    const na = norm(artistA);
+    const nb = norm(artistB);
+    if (!na || !nb) return false;
+    if (na === nb) return true;
     const a = splitArtists(artistA);
     const b = splitArtists(artistB);
     return a.some((x) =>
       b.some((y) => {
         if (x === y) return true;
-        const minLen = Math.min(x.length, y.length);
-        return minLen >= 5 && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `));
+        // Substring match only when the shorter side is multi-word or >= 7 chars & not a generic first name
+        const shorter = x.length <= y.length ? x : y;
+        const longer = x.length <= y.length ? y : x;
+        if (shorter.length < 6 || GENERIC_FIRST_NAMES.has(shorter)) return false;
+        return ` ${longer} `.includes(` ${shorter} `);
       })
     );
   }
@@ -542,23 +625,47 @@
 
   function freeTextMatchesArtist(query, targetArtist) {
     const q = norm(query);
+    const qc = compactNorm(query);
     if (!q) return false;
     const qWords = new Set(q.split(" ").filter(Boolean));
+    const fullArtist = norm(targetArtist);
+    if (fullArtist && (q === fullArtist || qc === compactNorm(targetArtist))) return true;
     for (const part of splitArtists(targetArtist)) {
-      if (q === part) return true;
-      if (part.length >= 4 && (` ${q} `).includes(` ${part} `)) return true;
+      if (q === part || (part.length >= 4 && qc === part.replace(/\s+/g, ""))) return true;
+      if (part.length >= 4 && !GENERIC_FIRST_NAMES.has(part) && (` ${q} `).includes(` ${part} `)) return true;
       const pWords = part.split(" ").filter(Boolean);
-      const surname = pWords[pWords.length - 1];
-      if (surname && surname.length >= 4 && qWords.has(surname)) return true;
+      // Only match surname heuristic on person-like names (skip articles "les/la/le/du/des")
+      if (pWords.length >= 2 && !/^(?:les|la|le|l|un|une|des|the)$/.test(pWords[0])) {
+        const surname = pWords[pWords.length - 1];
+        if (surname && surname.length >= 4 && !GENERIC_FIRST_NAMES.has(surname) && qWords.has(surname)) return true;
+      }
     }
     return false;
   }
 
   function freeTextMatchesTitle(query, targetTitle, targetArtist = "") {
     const q = norm(query);
-    if (q.length < 3) return false;
-    const candidates = [norm(targetTitle), norm(displayTitle(targetTitle, targetArtist))].filter(Boolean);
-    return candidates.some((t) => q === t || (t.length >= 6 && q.includes(t)));
+    const qc = compactNorm(query);
+    if (qc.length < 2) return false;
+    const cleanT = displayTitle(targetTitle, targetArtist);
+    const rawCandidates = [targetTitle, cleanT].filter(Boolean);
+    for (const cand of rawCandidates) {
+      const nt = norm(cand);
+      const nc = compactNorm(cand);
+      if (!nt) continue;
+      // 1. Exact title match (apostrophe- and space-insensitive, works even for 2-5 char titles!)
+      if (q === nt || qc === nc) return true;
+      // 2. Combined "<Artist> <Title>" or "<Title> <Artist>" (handles short titles like "Khaled Aïcha"!)
+      if (targetArtist) {
+        for (const ap of [norm(targetArtist), ...splitArtists(targetArtist)]) {
+          if (!ap) continue;
+          const ac = ap.replace(/\s+/g, "");
+          if (qc === ac + nc || qc === nc + ac) return true;
+          if (` ${q} `.includes(` ${nt} `) && freeTextMatchesArtist(query, targetArtist)) return true;
+        }
+      }
+    }
+    return false;
   }
 
   function fmtTime(sec) {
@@ -587,15 +694,26 @@
     return new URL(`${DATA_BASE}full/${track.id}.mp3`, window.location.href).href;
   }
 
-  let fullCueTimer = 0;
+  let fullCueRaf = 0;
+  let fullFadeRaf = 0;
+  let fullTargetVol = 1.0;
+
+  function cancelFullTimers() {
+    if (fullCueRaf) {
+      cancelAnimationFrame(fullCueRaf);
+      fullCueRaf = 0;
+    }
+    if (fullFadeRaf) {
+      cancelAnimationFrame(fullFadeRaf);
+      fullFadeRaf = 0;
+    }
+  }
 
   function stopFullAudio() {
     fullToken += 1;
     fullMode = false;
-    if (fullCueTimer) {
-      clearTimeout(fullCueTimer);
-      fullCueTimer = 0;
-    }
+    fullWantPlay = false;
+    cancelFullTimers();
     try {
       fullAudio.pause();
       fullAudio.removeAttribute("src");
@@ -620,28 +738,27 @@
   });
 
   function tryUpgradeToFullTrack(track) {
-    if (!navigator.onLine || !track) return;
+    if (!track) return;
     const myToken = ++fullToken;
     fullWantPlay = true;
-    if (fullCueTimer) {
-      clearTimeout(fullCueTimer);
-      fullCueTimer = 0;
-    }
+    cancelFullTimers();
     const url = fullTrackUrl(track);
     const baseStart = Number(track.start_sec) || 0;
     // Loudness-match raw MP3 to -14 LUFS reveal without routing through AudioContext (keeps screen-off Bluetooth)
     const refGainDb = Number(track.ref_gain_db);
-    fullAudio.volume = Number.isFinite(refGainDb)
+    fullTargetVol = Number.isFinite(refGainDb)
       ? Math.max(0.15, Math.min(1.0, Math.pow(10, refGainDb / 20)))
       : 1.0;
 
-    const LEAD_SEC = 0.85;
-    let cueOffset = null;
+    const LEAD_SEC = 1.4;
+    let soughtOnce = false;
     let retriedSeek = false;
+    let readyToArm = false;
 
     const cleanup = () => {
       fullAudio.removeEventListener("loadedmetadata", onMeta);
       fullAudio.removeEventListener("seeked", onSeeked);
+      fullAudio.removeEventListener("canplay", onCanPlay);
       fullAudio.removeEventListener("error", onErr);
     };
     const stillValid = () =>
@@ -653,10 +770,13 @@
 
     const onErr = () => cleanup();
 
+    // Smooth 180ms simultaneous crossfade from reveal.m4a -> full/{id}.mp3 once play() resolves
     const triggerFullPlay = () => {
-      if (!stillValid() || !fullWantPlay || !state.isPlaying) return;
-      const activateFull = () => {
-        if (!stillValid() || !fullWantPlay || !state.isPlaying) {
+      if (!stillValid() || !fullWantPlay) return;
+      fullAudio.muted = false;
+      fullAudio.volume = activeSource ? 0.0 : fullTargetVol;
+      fullAudio.play().then(() => {
+        if (!stillValid() || !fullWantPlay) {
           try { fullAudio.pause(); } catch {}
           return;
         }
@@ -665,60 +785,96 @@
         if (Number.isFinite(fullAudio.duration) && fullAudio.duration > 0) {
           activeLoopDur = fullAudio.duration;
         }
-        fadeOutAndStop(activeSource, activeGain, 0.04);
+        const prevSrc = activeSource;
+        const prevGain = activeGain;
         activeSource = null;
         activeGain = null;
         keepAliveAudio.pause();
+
+        if (prevSrc) {
+          const XFADE_MS = 180;
+          fadeOutAndStop(prevSrc, prevGain, XFADE_MS / 1000);
+          const tStart = performance.now();
+          const stepFade = () => {
+            if (myToken !== fullToken || !fullMode) {
+              fullFadeRaf = 0;
+              return;
+            }
+            const frac = Math.min(1, (performance.now() - tStart) / XFADE_MS);
+            fullAudio.volume = fullTargetVol * frac;
+            if (frac < 1) {
+              fullFadeRaf = requestAnimationFrame(stepFade);
+            } else {
+              fullFadeRaf = 0;
+            }
+          };
+          fullFadeRaf = requestAnimationFrame(stepFade);
+        } else {
+          fullAudio.volume = fullTargetVol;
+        }
+
         state.isPlaying = true;
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+        el.timeTotal.textContent = fmtTime(activeLoopDur);
         renderPlayButton();
         if (!rafId) rafId = requestAnimationFrame(tickProgress);
         scheduleBroadcast();
-      };
-      fullAudio.muted = false;
-      fullAudio.play().then(activateFull).catch(() => {});
+      }).catch(() => {
+        // Autoplay blocked or stream failed: keep reveal.m4a looping uninterrupted
+        fullAudio.volume = fullTargetVol;
+      });
     };
 
-    const onSeeked = () => {
-      if (!stillValid()) { cleanup(); return; }
-      if (!(fullWantPlay || state.isPlaying)) {
+    const armTransition = () => {
+      if (!stillValid() || !readyToArm) return;
+      if (fullAudio.readyState < 3) return; // wait for HAVE_FUTURE_DATA (canplay) so playback never stalls!
+      readyToArm = false;
+
+      if (!fullWantPlay) {
         cleanup();
-        fullMode = true;
-        playToken += 1;
-        if (Number.isFinite(fullAudio.duration) && fullAudio.duration > 0) {
-          activeLoopDur = fullAudio.duration;
-        }
-        pausedOffset = fullAudio.currentTime;
-        el.timeNow.textContent = fmtTime(pausedOffset);
-        el.timeTotal.textContent = fmtTime(activeLoopDur);
-        setBarScale(el.progressFill, activeLoopDur > 0 ? pausedOffset / activeLoopDur : 0);
+        return;
+      }
+
+      // If reveal.m4a isn't playing yet (e.g. user clicked Reveal while paused or still decoding), play immediately!
+      if (!state.isPlaying || !activeSource) {
+        cleanup();
+        triggerFullPlay();
         return;
       }
 
       const loopDur = activeLoopDur || (Number(track.duration) || 16);
+      // Use the ACTUAL landed MP3 position (compensates for MP3 VBR/frame seek inaccuracy!)
+      const landedOff = fullAudio.currentTime - baseStart;
       const nowOff = currentPlaybackOffset();
-      if (cueOffset !== null && loopDur > 2) {
-        const waitSec = ((cueOffset - nowOff) % loopDur + loopDur) % loopDur;
-        if (waitSec <= LEAD_SEC + 0.35) {
+      if (loopDur > 2 && landedOff >= -0.25 && landedOff <= loopDur + 0.25) {
+        const waitSec = ((landedOff - nowOff) % loopDur + loopDur) % loopDur;
+        if (waitSec <= LEAD_SEC + 0.6) {
           cleanup();
-          // Pre-cued ahead of live playback: fire play() right as reveal.m4a reaches cueOffset!
-          const delayMs = Math.max(0, Math.round((waitSec - 0.035) * 1000));
-          if (delayMs > 12) {
-            fullCueTimer = setTimeout(() => {
-              fullCueTimer = 0;
+          // Tight rAF alignment (eliminates coarse setTimeout jitter + ~60ms media pipeline startup lead)
+          const STARTUP_LEAD_SEC = 0.055;
+          const waitFrame = () => {
+            if (!stillValid() || !fullWantPlay) {
+              fullCueRaf = 0;
+              return;
+            }
+            const cur = currentPlaybackOffset();
+            const rem = ((landedOff - cur) % loopDur + loopDur) % loopDur;
+            if (rem <= STARTUP_LEAD_SEC || rem > loopDur - 0.35) {
+              fullCueRaf = 0;
               triggerFullPlay();
-            }, delayMs);
-          } else {
-            triggerFullPlay();
-          }
+              return;
+            }
+            fullCueRaf = requestAnimationFrame(waitFrame);
+          };
+          fullCueRaf = requestAnimationFrame(waitFrame);
           return;
         }
         if (!retriedSeek) {
-          // Slow network missed the first cue window: re-cue once to live position and go
+          // Slow network missed the first cue window: re-cue once ahead of live position
           retriedSeek = true;
-          cueOffset = null;
           const dur = fullAudio.duration;
-          const target = Math.min(Math.max(0, baseStart + nowOff), Math.max(0, dur - 0.5));
+          const nextCue = (nowOff + LEAD_SEC) % loopDur;
+          const target = Math.min(Math.max(0, baseStart + nextCue), Math.max(0, dur - 0.5));
           try {
             fullAudio.currentTime = target;
             return;
@@ -729,34 +885,39 @@
       triggerFullPlay();
     };
 
-    const onMeta = () => {
+    const onSeeked = () => {
       if (!stillValid()) { cleanup(); return; }
+      readyToArm = true;
+      armTransition();
+    };
+
+    const onCanPlay = () => {
+      if (!stillValid()) { cleanup(); return; }
+      if (readyToArm) armTransition();
+    };
+
+    const onMeta = () => {
+      if (!stillValid() || soughtOnce) { if (!stillValid()) cleanup(); return; }
       const dur = fullAudio.duration;
       if (!Number.isFinite(dur) || dur <= baseStart + 1) { cleanup(); return; }
+      soughtOnce = true;
       const loopDur = activeLoopDur || (Number(track.duration) || 16);
       const liveOffset = state.isPlaying ? currentPlaybackOffset() : pausedOffset;
-      if (state.isPlaying && loopDur > 2) {
-        cueOffset = (liveOffset + LEAD_SEC) % loopDur;
-        const target = Math.min(Math.max(0, baseStart + cueOffset), Math.max(0, dur - 0.5));
-        try {
-          fullAudio.currentTime = target;
-        } catch {
-          cleanup();
-        }
-      } else {
-        cueOffset = null;
-        const target = Math.min(Math.max(0, baseStart + liveOffset), Math.max(0, dur - 0.5));
-        try {
-          fullAudio.currentTime = target;
-        } catch {
-          cleanup();
-        }
+      const targetOff = (state.isPlaying && activeSource && loopDur > 2)
+        ? (liveOffset + LEAD_SEC) % loopDur
+        : liveOffset;
+      const target = Math.min(Math.max(0, baseStart + targetOff), Math.max(0, dur - 0.5));
+      try {
+        fullAudio.currentTime = target;
+      } catch {
+        cleanup();
       }
     };
 
     fullAudio.pause();
     fullAudio.addEventListener("loadedmetadata", onMeta);
     fullAudio.addEventListener("seeked", onSeeked);
+    fullAudio.addEventListener("canplay", onCanPlay);
     fullAudio.addEventListener("error", onErr);
     fullAudio.src = url;
     fullAudio.load();
@@ -788,6 +949,7 @@
   }
 
   function switchTab(tab) {
+    state.activeTab = tab;
     document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
     if (tab === "admin") renderAdminList();
@@ -849,18 +1011,54 @@
     setBarScale(el.statBarFill, total > 0 ? cached / total : 0);
 
     if (state.track) updateTrackSourcePill();
-    if (state.adminOpen) renderAdminList();
+    renderFilterPoolStat();
+    if (state.adminOpen && state.activeTab === "admin") renderAdminList();
+  }
+
+  function migratePlayedKeys() {
+    if (state.catalog.length === 0) return;
+    const byId = new Map(state.catalog.map((t) => [t.id, t]));
+    const keySet = new Set(state.prefs.playedKeys);
+    let changed = false;
+    for (const id of state.prefs.playedIds) {
+      const t = byId.get(id);
+      if (t) {
+        const k = trackCanonKey(t);
+        if (k && !keySet.has(k)) {
+          keySet.add(k);
+          state.prefs.playedKeys.push(k);
+          changed = true;
+        }
+      }
+    }
+    // Sync current track IDs for songs matched by canonical key (survives MP3 replacements!)
+    const idSet = new Set(state.prefs.playedIds);
+    for (const t of state.catalog) {
+      const k = trackCanonKey(t);
+      if (k && keySet.has(k) && !idSet.has(t.id)) {
+        idSet.add(t.id);
+        state.prefs.playedIds.push(t.id);
+        changed = true;
+      }
+    }
+    if (changed) savePrefs();
   }
 
   async function loadCatalog() {
+    const prevCatalog = state.catalog;
     try {
       const res = await fetch(`${DATA_BASE}catalog.json`, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      state.catalog = Array.isArray(data.tracks) ? data.tracks : [];
+      const loaded = Array.isArray(data.tracks) ? data.tracks : [];
+      if (loaded.length > 0 || prevCatalog.length === 0) {
+        state.catalog = loaded;
+      }
     } catch {
-      state.catalog = [];
+      // Preserve already-loaded catalog in memory on temporary offline/network failure
+      if (prevCatalog.length === 0) state.catalog = [];
     }
+    migratePlayedKeys();
     await refreshCachedIds();
     renderArtistFilter();
     renderDecadeChips();
@@ -875,7 +1073,21 @@
     } else {
       el.emptyCatalog.classList.add("hidden");
       el.gameArea.classList.remove("hidden");
-      if (!state.track) pickNextTrack();
+      if (!state.track) {
+        pickNextTrack();
+      } else {
+        // Refresh active track metadata (repaired year/artist/badges) without interrupting playback
+        const fresh = state.catalog.find((t) => t.id === state.track.id)
+          || state.catalog.find((t) => trackCanonKey(t) === trackCanonKey(state.track));
+        if (fresh) {
+          state.track = fresh;
+          renderRound();
+          updateMediaSession();
+          scheduleBroadcast();
+        }
+        refillUpNext(state.track.id);
+        schedulePrefetch();
+      }
     }
   }
 
@@ -893,27 +1105,38 @@
 
   let prefetchRunId = 0;
 
-  function refillUpNext(excludeId = null) {
+  function refillUpNext(excludeId = null, allowPlayedRecycle = false) {
     const pool = filteredPool();
-    const poolIds = new Set(pool.map((t) => t.id));
-    const played = new Set(state.prefs.playedIds);
+    const poolById = new Map(pool.map((t) => [t.id, t]));
 
     const next = [];
     const seen = new Set();
     if (excludeId) seen.add(excludeId);
     for (const id of state.upNext) {
-      if (poolIds.has(id) && !played.has(id) && !seen.has(id)) {
+      const t = poolById.get(id);
+      if (t && !seen.has(id) && (allowPlayedRecycle || !isTrackPlayed(t))) {
         next.push(id);
         seen.add(id);
       }
     }
 
-    const remaining = pool.filter((t) => !played.has(t.id) && !seen.has(t.id));
-    // Prefer already-prefetched items first if offline/reloaded, otherwise pure shuffle
-    while (next.length < PREFETCH_AHEAD && remaining.length > 0) {
-      const idx = Math.floor(Math.random() * remaining.length);
-      const picked = remaining.splice(idx, 1)[0];
-      next.push(picked.id);
+    // Tier 1: permanently unplayed AND not yet shown in this session (strictly zero repeats!)
+    const freshUnseen = pool.filter((t) => !seen.has(t.id) && !isTrackPlayed(t) && !state.sessionSeenIds.has(t.id));
+    // Tier 2: permanently unplayed, already skipped/seen earlier in this session (only after Tier 1 empties)
+    const freshSeen = pool.filter((t) => !seen.has(t.id) && !isTrackPlayed(t) && state.sessionSeenIds.has(t.id));
+    const drawFrom = (arr) => {
+      while (next.length < PREFETCH_AHEAD && arr.length > 0) {
+        const idx = Math.floor(Math.random() * arr.length);
+        const picked = arr.splice(idx, 1)[0];
+        next.push(picked.id);
+        seen.add(picked.id);
+      }
+    };
+    drawFrom(freshUnseen);
+    drawFrom(freshSeen);
+    if (allowPlayedRecycle && next.length < PREFETCH_AHEAD) {
+      const recycled = pool.filter((t) => !seen.has(t.id));
+      drawFrom(recycled);
     }
     state.upNext = next;
   }
@@ -980,12 +1203,41 @@
     } catch {}
   }
 
-  function markTrackSolved(trackId) {
-    if (!trackId || state.prefs.playedIds.includes(trackId)) return;
-    state.prefs.playedIds.push(trackId);
+  function markTrackSolved(trackOrId) {
+    const track = typeof trackOrId === "string"
+      ? state.catalog.find((t) => t.id === trackOrId) || (state.track && state.track.id === trackOrId ? state.track : null)
+      : trackOrId;
+    const trackId = typeof trackOrId === "string" ? trackOrId : (track ? track.id : null);
+    if (!trackId) return;
+    let changed = false;
+    if (!state.prefs.playedIds.includes(trackId)) {
+      state.prefs.playedIds.push(trackId);
+      changed = true;
+    }
+    const canonKey = track ? trackCanonKey(track) : "";
+    if (canonKey && !state.prefs.playedKeys.includes(canonKey)) {
+      state.prefs.playedKeys.push(canonKey);
+      changed = true;
+    }
+    // Immediately strip from upcoming queue so a newly solved track can never resurface
+    state.upNext = state.upNext.filter((id) => id !== trackId);
+    if (changed) {
+      savePrefs();
+      renderHistoryStat();
+      if (state.adminOpen && state.activeTab === "admin") renderAdminList();
+    }
+  }
+
+  function unmarkTrackSolved(track) {
+    if (!track) return;
+    const canonKey = trackCanonKey(track);
+    state.prefs.playedIds = state.prefs.playedIds.filter((id) => id !== track.id);
+    if (canonKey) {
+      state.prefs.playedKeys = state.prefs.playedKeys.filter((k) => k !== canonKey);
+    }
     savePrefs();
     renderHistoryStat();
-    if (state.adminOpen) renderAdminList();
+    if (state.adminOpen && state.activeTab === "admin") renderAdminList();
   }
 
   function renderPrevButton() {
@@ -1003,6 +1255,7 @@
         track: state.track,
         round: state.round,
         unlockedStep: state.unlockedStep,
+        solvedAtStep: state.solvedAtStep,
         playingStep: state.playingStep,
         revealed: state.revealed,
         guesses: [...state.guesses],
@@ -1015,6 +1268,7 @@
       state.round = opts.restore.round;
       state.track = chosen;
       state.unlockedStep = opts.restore.unlockedStep;
+      state.solvedAtStep = typeof opts.restore.solvedAtStep === "number" ? opts.restore.solvedAtStep : opts.restore.unlockedStep;
       state.playingStep = opts.restore.playingStep;
       state.revealed = opts.restore.revealed;
       state.guesses = [...opts.restore.guesses];
@@ -1023,12 +1277,14 @@
       state.round += 1;
       state.track = chosen;
       state.unlockedStep = 0;
+      state.solvedAtStep = 0;
       state.playingStep = 0;
       state.revealed = false;
       state.guesses = [];
       state.awardedThisRound = false;
     }
 
+    state.sessionSeenIds.add(chosen.id);
     el.guessInput.value = "";
     el.guessSuggestions.innerHTML = "";
     setGuessSheetOpen(false);
@@ -1040,6 +1296,9 @@
 
     if (autoplay) {
       playUrlAt(activeUrl, 0, 0.015);
+      if (state.revealed && state.playingStep === "reveal") {
+        tryUpgradeToFullTrack(chosen);
+      }
     } else if (audioCtx) {
       loadBuffer(activeUrl).catch(() => {});
     }
@@ -1048,28 +1307,30 @@
     renderRound();
     updateMediaSession();
     renderHistoryStat();
-    if (state.adminOpen) renderAdminList();
+    if (state.adminOpen && state.activeTab === "admin") renderAdminList();
     scheduleBroadcast();
   }
 
-  function goPrevTrack() {
+  function goPrevTrack(autoplay = false) {
     if (state.roundHistory.length === 0) return;
     const prev = state.roundHistory.pop();
-    if (state.track && !state.revealed && !state.upNext.includes(state.track.id)) {
+    if (state.track && !state.revealed && !isTrackPlayed(state.track) && !state.upNext.includes(state.track.id)) {
       state.upNext.unshift(state.track.id);
     }
-    startTrack(prev.track, false, { fromHistory: true, restore: prev });
+    startTrack(prev.track, autoplay, { fromHistory: true, restore: prev });
   }
 
-  function pickNextTrack() {
+  function pickNextTrack(autoplay = false) {
     stopAudio();
     const pool = filteredPool();
     if (pool.length === 0) {
+      state.track = null;
       el.emptyCatalog.classList.remove("hidden");
       el.gameArea.classList.add("hidden");
       el.emptyMsg.textContent = !navigator.onLine
         ? "Aucun titre hors-ligne ne correspond aux filtres sélectionnés."
         : "Aucun titre du catalogue ne correspond aux filtres sélectionnés.";
+      scheduleBroadcast();
       return;
     }
 
@@ -1078,20 +1339,29 @@
     refillUpNext(curId);
 
     if (state.upNext.length === 0) {
-      const played = new Set(state.prefs.playedIds);
-      const unplayed = pool.filter((t) => !played.has(t.id));
+      const unplayed = pool.filter((t) => !isTrackPlayed(t));
       if (unplayed.length === 0) {
-        const poolIds = new Set(pool.map((t) => t.id));
-        state.prefs.playedIds = state.prefs.playedIds.filter((id) => !poolIds.has(id));
-        savePrefs();
+        if (navigator.onLine && !state.prefs.offlineOnly) {
+          // Pool genuinely exhausted online -> start a fresh cycle for this selection
+          const poolIds = new Set(pool.map((t) => t.id));
+          const poolKeys = new Set(pool.map(trackCanonKey));
+          state.prefs.playedIds = state.prefs.playedIds.filter((id) => !poolIds.has(id));
+          state.prefs.playedKeys = state.prefs.playedKeys.filter((k) => !poolKeys.has(k));
+          savePrefs();
+          refillUpNext(pool.length > 1 ? curId : null);
+        } else {
+          // Never wipe permanent played history during a temporary offline drop; just recycle within offline pool
+          refillUpNext(pool.length > 1 ? curId : null, true);
+        }
+      } else {
+        refillUpNext(pool.length > 1 ? curId : null);
       }
-      refillUpNext(pool.length > 1 ? curId : null);
     }
 
     const nextId = state.upNext.shift();
     const chosen = (nextId && poolById.get(nextId)) || pool[Math.floor(Math.random() * pool.length)];
     refillUpNext(chosen.id);
-    startTrack(chosen, false);
+    startTrack(chosen, autoplay);
     schedulePrefetch();
   }
 
@@ -1114,10 +1384,7 @@
 
   function pauseAudio() {
     fullWantPlay = false;
-    if (fullCueTimer) {
-      clearTimeout(fullCueTimer);
-      fullCueTimer = 0;
-    }
+    cancelFullTimers();
     if (!fullMode) fullToken += 1;
     if (!state.isPlaying) return;
     pausedOffset = currentPlaybackOffset();
@@ -1176,9 +1443,8 @@
       scheduleBroadcast();
       return;
     }
-    if (fullCueTimer) {
-      clearTimeout(fullCueTimer);
-      fullCueTimer = 0;
+    if (fullCueRaf || fullFadeRaf) {
+      cancelFullTimers();
       fullToken += 1;
     }
     if (state.isPlaying) {
@@ -1197,6 +1463,7 @@
         fullAudio.currentTime = state.track.start_sec || 0;
       }
       fullAudio.muted = false;
+      fullAudio.volume = fullTargetVol;
       fullAudio.play().then(() => {
         state.isPlaying = true;
         if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
@@ -1207,6 +1474,9 @@
     } else {
       const url = stepUrl(state.track, state.playingStep);
       playUrlAt(url, pausedOffset, 0.015);
+      if (state.revealed && state.playingStep === "reveal") {
+        tryUpgradeToFullTrack(state.track);
+      }
       preloadNext();
     }
   }
@@ -1241,24 +1511,34 @@
 
   function selectStep(index) {
     if (!state.track || index > state.unlockedStep) return;
-    if (fullMode) {
-      stopFullAudio();
+    const wasFull = fullMode;
+    stopFullAudio();
+    if (wasFull) {
+      // Coming back from full song: start cleanly at 0:00 of the loop (never inherit stale playOriginCtxTime)
       pausedOffset = 0;
       activeLoopDur = state.track.duration || 16;
+      state.isPlaying = false;
     }
     state.playingStep = index;
-    switchAudioTo(stepUrl(state.track, index), true);
+    switchAudioTo(stepUrl(state.track, index), !wasFull);
     renderRound();
     scheduleBroadcast();
   }
 
   function revealAnswer() {
     if (!state.track) return;
-    state.revealed = true;
-    state.unlockedStep = state.track.steps.length - 1;
+    const alreadyRevealed = state.revealed;
+    if (!alreadyRevealed) {
+      // Capture unlockedStep BEFORE unlocking all steps so points reflect the actual clue step!
+      state.solvedAtStep = state.unlockedStep;
+      state.revealed = true;
+      state.unlockedStep = state.track.steps.length - 1;
+    }
+    // If already revealed & playing an earlier isolated stem, clicking btnReveal returns cleanly to full song!
+    if (alreadyRevealed && fullMode && state.playingStep === "reveal") return;
     state.playingStep = "reveal";
     setGuessSheetOpen(false);
-    // Start reveal loop immediately (0ms gap & offline fallback), then seamlessly exit loop into full song
+    // Start reveal loop immediately (0ms gap & offline fallback), then smoothly crossfade into full song
     switchAudioTo(stepUrl(state.track, "reveal"), true);
     tryUpgradeToFullTrack(state.track);
     renderRound();
@@ -1294,10 +1574,10 @@
     navigator.mediaSession.setActionHandler("play", () => { if (!state.isPlaying) togglePlay(); });
     navigator.mediaSession.setActionHandler("pause", () => pauseAudio());
     navigator.mediaSession.setActionHandler("previoustrack", () => {
-      if (state.roundHistory.length > 0) goPrevTrack();
+      if (state.roundHistory.length > 0) goPrevTrack(true);
     });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
-      if (state.revealed) pickNextTrack();
+      if (state.revealed) pickNextTrack(true);
       else addInstrument();
     });
   }
@@ -1446,8 +1726,9 @@
     const totalSteps = t.steps.length;
 
     el.roundLabel.textContent = `Manche ${pad2(state.round)}`;
-    el.timeTotal.textContent = fmtTime(t.duration);
-    el.progressBar.setAttribute("aria-valuemax", String(Math.round(t.duration || 16)));
+    const shownDur = (fullMode && activeLoopDur > 0) ? activeLoopDur : (t.duration || 16);
+    el.timeTotal.textContent = fmtTime(shownDur);
+    el.progressBar.setAttribute("aria-valuemax", String(Math.round(shownDur)));
 
     const showYr = state.prefs.showYear || state.revealed;
     if (showYr && t.year) {
@@ -1534,7 +1815,10 @@
       addLabel.textContent = "Révéler";
       el.btnAddStepCount.classList.add("hidden");
     }
-    el.btnReveal.disabled = state.revealed;
+    const canResumeFull = state.revealed && state.playingStep !== "reveal";
+    el.btnReveal.disabled = state.revealed && !canResumeFull;
+    const revSpan = el.btnReveal.querySelector("span");
+    if (revSpan) revSpan.textContent = canResumeFull ? "Complet" : "Révéler";
 
     // Guess panel & mobile trigger visibility
     const showGuessCard = state.prefs.showGuessBar && (!state.revealed || state.guesses.length > 0);
@@ -1557,12 +1841,33 @@
 
   function potentialPoints() {
     if (!state.track) return 1;
-    return Math.max(1, state.track.steps.length - state.unlockedStep);
+    const stepIdx = state.revealed ? state.solvedAtStep : state.unlockedStep;
+    return Math.max(1, state.track.steps.length - stepIdx);
   }
 
   function renderAwardButtons() {
-    if (state.prefs.players.length === 0) {
+    if (!state.track) {
       el.awardBox.classList.add("hidden");
+      return;
+    }
+    if (state.prefs.players.length === 0) {
+      // Solo / car oral mode: allow 1-tap "Trouvé" marking so solved tracks never come back!
+      el.awardBox.classList.remove("hidden");
+      const solved = isTrackPlayed(state.track);
+      el.awardBox.innerHTML = "";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = solved ? "award-btn active" : "award-btn";
+      b.innerHTML = solved
+        ? `${iconSvg("check")}<span>Trouvé · marqué joué</span>`
+        : `${iconSvg("check")}<span>J'ai trouvé (marquer joué)</span>`;
+      b.addEventListener("click", () => {
+        if (!state.track) return;
+        if (isTrackPlayed(state.track)) unmarkTrackSolved(state.track);
+        else markTrackSolved(state.track);
+        renderAwardButtons();
+      });
+      el.awardBox.appendChild(b);
       return;
     }
     el.awardBox.classList.remove("hidden");
@@ -1580,7 +1885,7 @@
       b.addEventListener("click", () => {
         state.prefs.players[idx].score += pts;
         state.awardedThisRound = true;
-        if (state.track) markTrackSolved(state.track.id);
+        if (state.track) markTrackSolved(state.track);
         savePrefs();
         renderPlayers();
         renderAwardButtons();
@@ -1590,19 +1895,37 @@
     });
   }
 
-  // Smart search & Bandle-style feedback
+  // Smart search & Bandle-style feedback (apostrophe-insensitive + relevance-ranked!)
   function getMatchingSuggestions(rawQuery) {
     const q = norm(rawQuery);
-    if (q.length < 2) return [];
+    const qc = compactNorm(rawQuery);
+    if (qc.length < 2) return [];
     const tokens = q.split(" ").filter(Boolean);
     const guessedIds = new Set(state.guesses.map((g) => g.trackId).filter(Boolean));
-    return state.catalog
-      .filter((t) => {
-        if (guessedIds.has(t.id)) return false;
-        const hay = norm(`${t.artist} ${t.title}`);
-        return tokens.every((tok) => hay.includes(tok));
-      })
-      .slice(0, 8);
+    const scored = [];
+    for (const t of state.catalog) {
+      if (guessedIds.has(t.id)) continue;
+      const cleanT = displayTitle(t.title, t.artist);
+      const nt = norm(cleanT);
+      const na = norm(t.artist);
+      const hay = `${na} ${nt}`;
+      const hayCompact = compactNorm(`${t.artist} ${cleanT}`);
+      const tokMatch = tokens.every((tok) => hay.includes(tok) || hayCompact.includes(tok));
+      const compactMatch = qc.length >= 3 && hayCompact.includes(qc);
+      if (!tokMatch && !compactMatch) continue;
+
+      // Rank exact & prefix title matches ABOVE alphabetical substring matches
+      const tc = compactNorm(cleanT);
+      let rank = 0;
+      if (nt === q || tc === qc) rank = 100;
+      else if (nt.startsWith(q) || tc.startsWith(qc)) rank = 75;
+      else if (tokens.every((tok) => nt.includes(tok) || tc.includes(tok))) rank = 50;
+      else if (na.startsWith(q)) rank = 30;
+      else rank = 10;
+      scored.push({ track: t, rank });
+    }
+    scored.sort((a, b) => b.rank - a.rank || a.track.title.localeCompare(b.track.title, "fr"));
+    return scored.slice(0, 8).map((x) => x.track);
   }
 
   function onGuessInput() {
@@ -1630,7 +1953,7 @@
 
     if (chosen.id === target.id) {
       state.guesses.unshift({ status: "right", title: clean, artist: chosen.artist, label, badge: "Trouvé", trackId: chosen.id });
-      markTrackSolved(target.id);
+      markTrackSolved(target);
       revealAnswer();
       return;
     }
@@ -1675,13 +1998,14 @@
         badge: "Trouvé",
         trackId: target.id,
       });
-      markTrackSolved(target.id);
+      markTrackSolved(target);
       revealAnswer();
       return;
     }
 
     const matches = getMatchingSuggestions(text);
-    if (matches.length === 1 && !freeTextMatchesArtist(text, target.artist)) {
+    // If the user typed a unique matching song in the catalog (even with the target artist's name!), evaluate it directly!
+    if (matches.length === 1 && (matches[0].id === target.id || !freeTextMatchesArtist(text, target.artist))) {
       submitTrackGuess(matches[0]);
       return;
     }
@@ -1728,12 +2052,11 @@
     if (!state.adminOpen) return;
     const q = norm(el.adminSearch.value);
     const tokens = q ? q.split(" ").filter(Boolean) : [];
-    const played = new Set(state.prefs.playedIds);
 
     const list = state.catalog
       .filter((t) => {
         if (state.adminFilter === "offline" && !state.cachedTrackIds.has(t.id)) return false;
-        if (state.adminFilter === "unplayed" && played.has(t.id)) return false;
+        if (state.adminFilter === "unplayed" && isTrackPlayed(t)) return false;
         if (tokens.length > 0) {
           const hay = norm(`${t.artist} ${t.title} ${t.year || ""} ${t.id}`);
           if (!tokens.every((tok) => hay.includes(tok))) return false;
@@ -1777,6 +2100,7 @@
       playBtn.className = "btn btn-secondary admin-play-btn";
       playBtn.innerHTML = `${iconSvg("play")}<span>Écouter</span>`;
       playBtn.addEventListener("click", () => {
+        state.filterDirty = false; // never let a pending filter change immediately overwrite an explicit Admin pick!
         startTrack(t, true);
         switchTab("play");
       });
@@ -1793,6 +2117,7 @@
   }
 
   async function downloadPack(mode) {
+    if (state.dlAbort) return; // prevent concurrent competing download loops
     if (!("caches" in window)) {
       showDownloadNotice("Le stockage hors-ligne nécessite une connexion HTTPS ou localhost", 0);
       return;
@@ -1805,7 +2130,6 @@
       navigator.storage.persist().catch(() => {});
     }
 
-    const played = new Set(state.prefs.playedIds);
     const activeArtists = state.prefs.artists;
     const uncached = state.catalog.filter((t) => !state.cachedTrackIds.has(t.id));
     uncached.sort((a, b) => {
@@ -1815,7 +2139,7 @@
         const bHit = trackMatchesSelectedArtists(b, activeArtists) ? 0 : 1;
         if (aHit !== bHit) return aHit - bHit;
       }
-      return Number(played.has(a.id)) - Number(played.has(b.id)) || Math.random() - 0.5;
+      return Number(isTrackPlayed(a)) - Number(isTrackPlayed(b)) || Math.random() - 0.5;
     });
 
     const targets = mode === "all" ? uncached : uncached.slice(0, Number(mode));
@@ -1837,28 +2161,35 @@
     } catch {}
 
     let done = 0;
+    let processed = 0;
     for (const track of targets) {
       if (controller.signal.aborted) break;
-      el.dlStatus.textContent = `Téléchargement ${done + 1} sur ${targets.length}`;
+      el.dlStatus.textContent = `Téléchargement ${processed + 1} sur ${targets.length}`;
       const urls = trackUrls(track);
       try {
-        await Promise.all(
+        const results = await Promise.all(
           urls.map(async (u) => {
-            if (await cache.match(u)) return;
+            if (await cache.match(u)) return true;
             const resp = await fetch(u, { signal: controller.signal });
-            if (resp.ok) await cache.put(u, resp);
+            if (!resp.ok) return false;
+            await cache.put(u, resp);
+            return true;
           })
         );
-        done += 1;
-        setBarScale(el.dlFill, done / targets.length);
+        if (results.every(Boolean)) done += 1;
+        processed += 1;
+        setBarScale(el.dlFill, processed / targets.length);
       } catch {
         if (controller.signal.aborted) break;
+        processed += 1;
+        setBarScale(el.dlFill, processed / targets.length);
       }
     }
 
     state.dlAbort = null;
     el.btnDlCancel.classList.add("hidden");
     await refreshCachedIds();
+    schedulePrefetch();
     el.dlStatus.textContent = controller.signal.aborted
       ? `Interrompu (${done} ${done > 1 ? "titres ajoutés" : "titre ajouté"})`
       : `${done} ${done > 1 ? "nouveaux titres prêts" : "nouveau titre prêt"} hors-ligne`;
@@ -2072,7 +2403,8 @@
   }
 
   function renderHistoryStat() {
-    el.historyStat.textContent = `${state.prefs.playedIds.length} / ${state.catalog.length}`;
+    const activeSolved = state.catalog.filter(isTrackPlayed).length;
+    el.historyStat.textContent = `${activeSolved} / ${state.catalog.length}`;
   }
 
   function renderSettings() {
@@ -2103,8 +2435,8 @@
   el.btnPlay.addEventListener("click", togglePlay);
   el.btnAddStep.addEventListener("click", addInstrument);
   el.btnReveal.addEventListener("click", revealAnswer);
-  if (el.btnPrevTrack) el.btnPrevTrack.addEventListener("click", goPrevTrack);
-  el.btnNextTrack.addEventListener("click", pickNextTrack);
+  if (el.btnPrevTrack) el.btnPrevTrack.addEventListener("click", () => goPrevTrack(false));
+  el.btnNextTrack.addEventListener("click", () => pickNextTrack(false));
   if (el.btnOpenGuess) el.btnOpenGuess.addEventListener("click", () => setGuessSheetOpen(true));
   if (el.btnCloseGuess) el.btnCloseGuess.addEventListener("click", () => setGuessSheetOpen(false));
   if (el.guessBackdrop) el.guessBackdrop.addEventListener("click", () => setGuessSheetOpen(false));
@@ -2165,8 +2497,11 @@
   });
   wireGuardedAction($("btn-reset-history"), "Confirmer la réinitialisation", () => {
     state.prefs.playedIds = [];
+    state.prefs.playedKeys = [];
+    state.sessionSeenIds.clear();
     savePrefs();
     renderHistoryStat();
+    if (state.revealed) renderAwardButtons();
   });
 
   if (el.artistSearch) {
@@ -2202,7 +2537,9 @@
   });
   el.optOfflineOnly.addEventListener("change", () => {
     state.prefs.offlineOnly = el.optOfflineOnly.checked;
+    state.filterDirty = true;
     savePrefs();
+    renderFilterPoolStat();
   });
   el.optGuessBar.addEventListener("change", () => {
     state.prefs.showGuessBar = el.optGuessBar.checked;
@@ -2213,7 +2550,7 @@
   el.playerForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const name = el.playerName.value.trim();
-    if (!name) return;
+    if (!name || state.prefs.players.some((p) => norm(p.name) === norm(name))) return;
     state.prefs.players.push({ name, score: 0 });
     el.playerName.value = "";
     savePrefs();
@@ -2255,6 +2592,7 @@
       duration: Number(safeDur.toFixed(2)),
       playbackPos: Number(safePos.toFixed(2)),
       isPlaying: state.isPlaying,
+      fullMode: Boolean(fullMode),
       unlockedStep: state.unlockedStep,
       playingStep: state.playingStep,
       totalSteps,
@@ -2343,6 +2681,8 @@
     schedulePrefetch();
   });
   window.addEventListener("offline", updateNetworkBadge);
+
+  document.addEventListener("pointerdown", unlockFullAudioElement, { capture: true, passive: true });
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});

@@ -679,6 +679,12 @@ input {
   transform: scale(0.98);
 }
 
+.award-btn.active {
+  border-color: var(--positive);
+  color: var(--positive);
+  background-color: rgba(114, 179, 134, 0.12);
+}
+
 .award-pts {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

@@ -86,8 +86,22 @@
     }
     const dur = current.duration > 0 ? current.duration : 16;
     const elapsedSec = Math.max(0, (performance.now() - anchorPerfMs) / 1000);
-    const pos = ((anchorPosSec + elapsedSec) % dur + dur) % dur;
+    // Stop spinning if server state has been silent for >3 min (phone closed/disconnected)
+    if (elapsedSec > 180) {
+      el.turntable.classList.remove("is-playing");
+      rafId = 0;
+      return;
+    }
+    const rawPos = anchorPosSec + elapsedSec;
+    const pos = current.fullMode
+      ? Math.min(dur, rawPos)
+      : ((rawPos % dur) + dur) % dur;
     setProgress(pos, dur);
+    if (current.fullMode && rawPos >= dur) {
+      el.turntable.classList.remove("is-playing");
+      rafId = 0;
+      return;
+    }
     rafId = requestAnimationFrame(tickLoop);
   }
 
@@ -224,25 +238,34 @@
     }
 
     // Play status + drift-free progress anchor
+    const stalePlaying = Boolean(s.isPlaying) && Math.max(0, Number(ageMs) || 0) > 180000;
+    const effPlaying = Boolean(s.isPlaying) && !stalePlaying;
+    el.turntable.classList.toggle("is-playing", effPlaying);
     const playDot = el.playState.querySelector(".dot");
     const playTxt = el.playState.querySelector(".status-text");
-    if (playDot) playDot.className = `dot ${s.isPlaying ? "accent" : ""}`;
-    if (playTxt) playTxt.textContent = s.isPlaying ? "Lecture en boucle" : "En pause";
+    if (playDot) playDot.className = `dot ${effPlaying ? "accent" : ""}`;
+    if (playTxt) {
+      playTxt.textContent = effPlaying
+        ? (s.fullMode ? "Morceau complet" : "Lecture en boucle")
+        : "En pause";
+    }
 
     const dur = s.duration > 0 ? s.duration : 16;
     anchorPosSec = Number.isFinite(s.playbackPos) ? s.playbackPos : 0;
     anchorPerfMs = performance.now() - Math.max(0, Number(ageMs) || 0);
 
-    if (s.isPlaying) {
+    if (effPlaying) {
       const elapsedSec = Math.max(0, (performance.now() - anchorPerfMs) / 1000);
-      setProgress(((anchorPosSec + elapsedSec) % dur + dur) % dur, dur);
+      const rawPos = anchorPosSec + elapsedSec;
+      const pos = s.fullMode ? Math.min(dur, rawPos) : (((rawPos % dur) + dur) % dur);
+      setProgress(pos, dur);
       if (!rafId) rafId = requestAnimationFrame(tickLoop);
     } else {
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      setProgress(anchorPosSec, dur);
+      setProgress(Math.min(dur, anchorPosSec), dur);
     }
 
     // Mixer rows
