@@ -446,17 +446,58 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  min-height: 26px;
 }
 
-.deck-meta {
+.deck-top-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .meta-year {
   color: var(--text-secondary);
+}
+
+.btn-deck-reveal {
+  appearance: none;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline-strong);
+  background-color: var(--bg-deep);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.btn-deck-reveal .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.btn-deck-reveal:hover {
+  color: var(--text);
+  border-color: rgba(239, 233, 222, 0.28);
+  background-color: var(--surface-raised);
+}
+
+.btn-deck-reveal:active {
+  transform: scale(0.97);
+}
+
+.btn-deck-reveal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .platter-stage {
@@ -534,7 +575,7 @@ input {
 .reveal-block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   animation: view-enter var(--dur-enter) var(--ease);
 }
 
@@ -645,11 +686,15 @@ input {
 .cert-dot.cert-or { color: #e8be63; }
 .cert-dot.cert-argent { color: #b5b0a6; }
 
+.deck-card.is-revealed .clue-strip {
+  display: none;
+}
+
 .award-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .award-btn {
@@ -659,9 +704,9 @@ input {
   box-shadow: var(--top-highlight);
   color: var(--text);
   border-radius: var(--r-ctrl);
-  height: 36px;
-  padding: 0 12px;
-  font-size: 13px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -774,53 +819,14 @@ input {
 
 .transport-row {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 48px 1fr 48px;
   gap: 8px;
 }
 
-.deck-round-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.btn-round-prev {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: var(--r-ctrl);
-  border: 1px solid var(--hairline);
-  background-color: var(--bg-deep);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-.btn-round-prev .ico {
-  width: 13px;
-  height: 13px;
-}
-
-.btn-round-prev:hover {
-  color: var(--text);
-  border-color: var(--hairline-strong);
-  background-color: var(--surface-hover);
-}
-
-.btn-round-prev:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.transport-side {
+.transport-icon {
+  width: 48px;
   min-height: 48px;
-  padding: 0 12px;
-  font-size: 14px;
+  padding: 0;
 }
 
 .transport-play {
@@ -835,6 +841,38 @@ input {
 
 .action-row.single {
   grid-template-columns: 1fr;
+}
+
+.action-row.revealed-with-guesses {
+  grid-template-columns: 1fr auto;
+}
+
+.btn-ico-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.btn-step-next.is-reveal-step {
+  justify-content: center;
+  border-color: rgba(232, 100, 64, 0.45);
+  background-color: rgba(232, 100, 64, 0.12);
+  color: var(--text);
+}
+
+.btn-step-next.is-reveal-step .ico {
+  color: var(--accent);
+}
+
+.btn-next-round {
+  min-height: 48px;
+  background-color: var(--text);
+  color: var(--bg-deep);
+  border-color: var(--text);
+  font-size: 15px;
+}
+
+.btn-next-round:hover:not(:disabled) {
+  background-color: #f7f3eb;
 }
 
 .btn-guess-trigger {
@@ -909,6 +947,13 @@ input {
 
 .btn-primary.playing:hover:not(:disabled) {
   background-color: #ee714f;
+}
+
+.btn-primary.is-revealed-mode:not(.playing) {
+  background-color: var(--surface-raised);
+  border-color: var(--hairline-strong);
+  color: var(--text);
+  box-shadow: var(--top-highlight);
 }
 
 .btn-secondary {
@@ -1966,11 +2011,21 @@ input {
     gap: 12px;
   }
 
+  .transport-row {
+    grid-template-columns: 52px 1fr 52px;
+  }
+
+  .transport-icon {
+    width: 52px;
+    min-height: 52px;
+  }
+
   .transport-play {
     min-height: 52px;
   }
 
-  .action-row {
+  .action-row,
+  .action-row.revealed-with-guesses {
     grid-template-columns: 1fr;
   }
 
@@ -2018,8 +2073,19 @@ input {
     letter-spacing: -0.02em;
   }
 
+  .deck-card.is-revealed .clue-strip {
+    display: flex;
+  }
+
   .award-grid {
     justify-content: center;
+    margin-top: 12px;
+  }
+
+  .award-btn {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
   }
 
   .settings-grid {

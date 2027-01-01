@@ -15,6 +15,7 @@
   const ICON_PATHS = {
     lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     plus: '<line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/>',
+    eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -420,7 +421,9 @@
     emptyCatalog: $("empty-catalog"),
     emptyMsg: $("empty-msg"),
     gameArea: $("game-area"),
+    deckCard: $("deck-card"),
     roundLabel: $("round-label"),
+    trackYearSep: $("track-year-sep"),
     trackYearPill: $("track-year-pill"),
     trackMetaSep: $("track-meta-sep"),
     trackSourcePill: $("track-source-pill"),
@@ -453,7 +456,9 @@
     guessHistory: $("guess-history"),
     btnPlay: $("btn-play"),
     btnAddStep: $("btn-add-step"),
+    btnAddStepIco: $("btn-add-step-ico"),
     btnAddStepCount: $("btn-add-step-count"),
+    btnNextRound: $("btn-next-round"),
     btnOpenGuess: $("btn-open-guess"),
     btnGuessBadge: $("btn-guess-badge"),
     btnCloseGuess: $("btn-close-guess"),
@@ -1242,7 +1247,7 @@
 
   function renderPrevButton() {
     if (!el.btnPrevTrack) return;
-    el.btnPrevTrack.classList.toggle("hidden", state.roundHistory.length === 0);
+    el.btnPrevTrack.disabled = state.roundHistory.length === 0;
   }
 
   function startTrack(chosen, autoplay = false, opts = {}) {
@@ -1734,10 +1739,10 @@
     if (showYr && t.year) {
       el.trackYearPill.textContent = String(t.year);
       el.trackYearPill.classList.remove("hidden");
-      el.trackMetaSep.classList.remove("hidden");
+      if (el.trackYearSep) el.trackYearSep.classList.remove("hidden");
     } else {
       el.trackYearPill.classList.add("hidden");
-      el.trackMetaSep.classList.add("hidden");
+      if (el.trackYearSep) el.trackYearSep.classList.add("hidden");
     }
     updateTrackSourcePill();
     renderVinyl(t);
@@ -1776,6 +1781,8 @@
     });
 
     // Deck readout (Mystery vs Revealed)
+    if (el.deckCard) el.deckCard.classList.toggle("is-revealed", state.revealed);
+    if (el.btnPlay) el.btnPlay.classList.toggle("is-revealed-mode", state.revealed);
     if (state.revealed) {
       el.mysteryReadout.classList.add("hidden");
       el.revealCard.classList.remove("hidden");
@@ -1800,25 +1807,37 @@
         : `${state.unlockedStep + 1} instruments cumulés dans l'extrait`;
     }
 
-    // Next instrument CTA
-    const hasMore = !state.revealed && state.unlockedStep + 1 < totalSteps;
-    const addLabel = el.btnAddStep.querySelector(".btn-label");
-    el.btnAddStep.disabled = state.revealed;
-    if (hasMore) {
-      addLabel.textContent = "Piste";
-      el.btnAddStepCount.textContent = `${state.unlockedStep + 2}/${totalSteps}`;
-      el.btnAddStepCount.classList.remove("hidden");
-    } else if (state.revealed) {
-      addLabel.textContent = "Pistes ouvertes";
-      el.btnAddStepCount.classList.add("hidden");
-    } else {
-      addLabel.textContent = "Révéler";
-      el.btnAddStepCount.classList.add("hidden");
-    }
+    // Contextual Option B action row + top discreet Reveal button
+    const isLastStep = !state.revealed && state.unlockedStep + 1 >= totalSteps;
+    const hasMore = !state.revealed && !isLastStep;
     const canResumeFull = state.revealed && state.playingStep !== "reveal";
-    el.btnReveal.disabled = state.revealed && !canResumeFull;
+
+    // Top-right Reveal button: shown during early steps (1-tap oral reveal) or to resume full song; hidden on last step & full reveal (zero duplication)
+    const showTopReveal = hasMore || canResumeFull;
+    el.btnReveal.classList.toggle("hidden", !showTopReveal);
+    el.btnReveal.disabled = !showTopReveal;
     const revSpan = el.btnReveal.querySelector("span");
     if (revSpan) revSpan.textContent = canResumeFull ? "Complet" : "Révéler";
+
+    // Bottom primary contextual slot: "+ Piste 2/5" -> "Révéler" (last step) -> "Manche suivante" (revealed)
+    el.btnAddStep.classList.toggle("hidden", state.revealed);
+    el.btnAddStep.classList.toggle("is-reveal-step", isLastStep);
+    el.btnAddStep.disabled = state.revealed;
+    if (el.btnNextRound) {
+      el.btnNextRound.classList.toggle("hidden", !state.revealed);
+    }
+
+    const addLabel = el.btnAddStep.querySelector(".btn-label");
+    if (hasMore) {
+      if (el.btnAddStepIco) el.btnAddStepIco.innerHTML = iconSvg("plus");
+      if (addLabel) addLabel.textContent = "Piste";
+      el.btnAddStepCount.textContent = `${state.unlockedStep + 2}/${totalSteps}`;
+      el.btnAddStepCount.classList.remove("hidden");
+    } else if (isLastStep) {
+      if (el.btnAddStepIco) el.btnAddStepIco.innerHTML = iconSvg("eye");
+      if (addLabel) addLabel.textContent = "Révéler";
+      el.btnAddStepCount.classList.add("hidden");
+    }
 
     // Guess panel & mobile trigger visibility
     const showGuessCard = state.prefs.showGuessBar && (!state.revealed || state.guesses.length > 0);
@@ -1828,6 +1847,9 @@
       const showTrigger = state.prefs.showGuessBar && (!state.revealed || state.guesses.length > 0);
       el.btnOpenGuess.classList.toggle("hidden", !showTrigger);
       el.actionRow.classList.toggle("single", !showTrigger);
+      el.actionRow.classList.toggle("revealed-with-guesses", state.revealed && showTrigger);
+      const guessBtnLabel = el.btnOpenGuess.querySelector(".btn-label");
+      if (guessBtnLabel) guessBtnLabel.textContent = state.revealed ? "Essais" : "Deviner";
       if (el.btnGuessBadge) {
         el.btnGuessBadge.textContent = String(state.guesses.length);
         el.btnGuessBadge.classList.toggle("hidden", state.guesses.length === 0);
@@ -2437,6 +2459,7 @@
   el.btnReveal.addEventListener("click", revealAnswer);
   if (el.btnPrevTrack) el.btnPrevTrack.addEventListener("click", () => goPrevTrack(false));
   el.btnNextTrack.addEventListener("click", () => pickNextTrack(false));
+  if (el.btnNextRound) el.btnNextRound.addEventListener("click", () => pickNextTrack(false));
   if (el.btnOpenGuess) el.btnOpenGuess.addEventListener("click", () => setGuessSheetOpen(true));
   if (el.btnCloseGuess) el.btnCloseGuess.addEventListener("click", () => setGuessSheetOpen(false));
   if (el.guessBackdrop) el.guessBackdrop.addEventListener("click", () => setGuessSheetOpen(false));
