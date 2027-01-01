@@ -103,9 +103,14 @@ ARTIST_ALIASES_NORM: dict[str, list[str]] = {
     "m": ["matthieu chedid", "-m-"],
     "les rita mitsouko": ["rita mitsouko"],
     "christine and the queens": ["rahim redcar", "redcar"],
-    "fredericks goldman jones": ["jean jacques goldman"],
-    "jean jacques goldman": ["fredericks goldman jones"],
+    "fredericks goldman jones": ["jean jacques goldman", "carole fredericks"],
+    "jean jacques goldman": ["fredericks goldman jones", "carole fredericks"],
     "charles aznavour": ["aznavour"],
+}
+
+# Explicit Deezer search overrides when Deezer credits a duet/OST under the co-singer (e.g. -M- & Vanessa Paradis)
+DEEZER_SEARCH_OVERRIDES: dict[str, tuple[str, str]] = {
+    "m||la seine": ("Vanessa Paradis", "La Seine"),
 }
 
 DEEZER_NON_STUDIO_RE = re.compile(
@@ -322,7 +327,13 @@ def titles_match(target_title: str, cand_title: str) -> bool:
         return False
     if nt == nc:
         return True
+    # Match compound spellings like "Les Play-Boys" vs "Les Playboys"
+    if len(nt) >= 7 and nt.replace(" ", "") == nc.replace(" ", ""):
+        return True
     if len(nt) >= 5 and (nt in nc or nc in nt):
+        return True
+    # Match known subtitle aliases like "Tout doucement" inside "Tout simplement (tout doucement)"
+    if len(nt) >= 8 and nt in norm_text(cand_title):
         return True
     tt, ct = _tokens(nt), _tokens(nc)
     if not tt or not ct:
@@ -1544,6 +1555,9 @@ def _deezer_get_json(url: str) -> dict[str, Any] | None:
 
 def fetch_deezer_track(artist: str, title: str) -> dict[str, Any] | None:
     """Query Deezer FR Search API (no key) and return highest-ranked studio match (None on network error)."""
+    ov_key = f"{norm_text(artist)}||{norm_text(clean_title_for_search(title))}"
+    if ov_key in DEEZER_SEARCH_OVERRIDES:
+        artist, title = DEEZER_SEARCH_OVERRIDES[ov_key]
     pa, ct = clean_artist_and_title(artist, title)
     full_a = CHANNEL_SUFFIX_RE.sub("", (artist or "").strip()).strip() or pa
     is_musical = norm_text(full_a) in MUSICAL_ARTISTS_NORM
@@ -3259,6 +3273,9 @@ def self_test() -> None:
     assert canonical_album_name("Positif (Remastered 2012)") == "Positif"
     assert artists_overlap("Émile & Images", "Images")
     assert artists_overlap("Bobby Lapointe", "Boby Lapointe")
+    assert artists_overlap("Jean-Jacques Goldman", "Carole Fredericks")
+    assert titles_match("Les Play-Boys", "Les Playboys")
+    assert titles_match("Tout doucement", "Tout simplement (tout doucement)")
 
     assert normalize_snep_cert("Double Diamant") == "Diamant"
     assert normalize_snep_cert("Triple Platine") == "Platine"
