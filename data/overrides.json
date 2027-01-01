@@ -950,9 +950,285 @@
       "artist": "Roméo et Juliette",
       "title": "Vérone",
       "key": "romeo et juliette||verone"
+    },
+    {
+      "artist": "L'Impératrice",
+      "title": "Peur des filles",
+      "key": "l imperatrice||peur des filles"
+    },
+    {
+      "artist": "Arcadian",
+      "title": "Folie arcadienne",
+      "key": "arcadian||folie arcadienne"
     }
   ],
-  "excluded": [],
+  "excluded": [
+    {
+      "artist": "Pépite",
+      "title": "Les Bateaux",
+      "key": "pepite||les bateaux"
+    },
+    {
+      "artist": "Fishbach",
+      "title": "Un autre que moi",
+      "key": "fishbach||un autre que moi"
+    },
+    {
+      "artist": "Paradis",
+      "title": "Toi et moi",
+      "key": "paradis||toi et moi"
+    },
+    {
+      "artist": "Odezenne",
+      "title": "Bouche à lèvres",
+      "key": "odezenne||bouche a levres"
+    },
+    {
+      "artist": "Vendredi sur Mer",
+      "title": "La Femme à la peau bleue",
+      "key": "vendredi sur mer||la femme a la peau bleue"
+    },
+    {
+      "artist": "Vendredi sur Mer",
+      "title": "Les Filles désir",
+      "key": "vendredi sur mer||les filles desir"
+    },
+    {
+      "artist": "Vendredi sur Mer",
+      "title": "Écoute chérie",
+      "key": "vendredi sur mer||ecoute cherie"
+    },
+    {
+      "artist": "L'Impératrice",
+      "title": "Vanille fraise",
+      "key": "l imperatrice||vanille fraise"
+    },
+    {
+      "artist": "L'Impératrice",
+      "title": "Agitations tropicales",
+      "key": "l imperatrice||agitations tropicales"
+    },
+    {
+      "artist": "Polo & Pan",
+      "title": "Ani Kuni",
+      "key": "polo pan||ani kuni"
+    },
+    {
+      "artist": "Polo & Pan",
+      "title": "Canopée",
+      "key": "polo pan||canopee"
+    },
+    {
+      "artist": "Polo & Pan",
+      "title": "Nanã",
+      "key": "polo pan||nana"
+    },
+    {
+      "artist": "Aliocha Schneider",
+      "title": "Avant elle",
+      "key": "aliocha schneider||avant elle"
+    },
+    {
+      "artist": "Aliocha Schneider",
+      "title": "Ensemble",
+      "key": "aliocha schneider||ensemble"
+    },
+    {
+      "artist": "Clara Ysé",
+      "title": "Douce",
+      "key": "clara yse||douce"
+    },
+    {
+      "artist": "Solann",
+      "title": "Rome",
+      "key": "solann||rome"
+    },
+    {
+      "artist": "Céphaz",
+      "title": "On a mangé le soleil",
+      "key": "cephaz||on a mange le soleil"
+    },
+    {
+      "artist": "Tibz",
+      "title": "Nation",
+      "key": "tibz||nation"
+    },
+    {
+      "artist": "Linh",
+      "title": "Je pense à vous",
+      "key": "linh||je pense a vous"
+    },
+    {
+      "artist": "Linh",
+      "title": "Ne me dis plus jamais",
+      "key": "linh||ne me dis plus jamais"
+    },
+    {
+      "artist": "Styleto",
+      "title": "Faut que tu m'aimes",
+      "key": "styleto||faut que tu m aimes"
+    },
+    {
+      "artist": "Marguerite",
+      "title": "Les Filles, les Meufs",
+      "key": "marguerite||les filles les meufs"
+    },
+    {
+      "artist": "Marine",
+      "title": "Cœur maladroit",
+      "key": "marine||coeur maladroit"
+    },
+    {
+      "artist": "Marine",
+      "title": "Ma faute",
+      "key": "marine||ma faute"
+    },
+    {
+      "artist": "Joseph Kamel",
+      "title": "Beau",
+      "key": "joseph kamel||beau"
+    },
+    {
+      "artist": "Joseph Kamel",
+      "title": "Celui qui part",
+      "key": "joseph kamel||celui qui part"
+    },
+    {
+      "artist": "Joseph Kamel",
+      "title": "Ton regard",
+      "key": "joseph kamel||ton regard"
+    },
+    {
+      "artist": "Bon Entendeur & Nicoletta",
+      "title": "Fio Maravilha",
+      "key": "bon entendeur nicoletta||fio maravilha"
+    },
+    {
+      "artist": "Bon Entendeur & Mouloudji",
+      "title": "L'Amour",
+      "key": "bon entendeur mouloudji||l amour"
+    },
+    {
+      "artist": "Gilles Vigneault",
+      "title": "Gens du pays",
+      "key": "gilles vigneault||gens du pays"
+    },
+    {
+      "artist": "Beau Dommage",
+      "title": "La Complainte du phoque en Alaska",
+      "key": "beau dommage||la complainte du phoque en alaska"
+    },
+    {
+      "artist": "Robert Charlebois",
+      "title": "Je reviendrai à Montréal",
+      "key": "robert charlebois||je reviendrai a montreal"
+    },
+    {
+      "artist": "Buzy",
+      "title": "Body Physical",
+      "key": "buzy||body physical"
+    },
+    {
+      "artist": "Aldebert",
+      "title": "Pour louper l'école",
+      "key": "aldebert||pour louper l ecole"
+    },
+    {
+      "artist": "Molière l'Opéra Urbain",
+      "title": "Rêver j'en ai l'habitude",
+      "key": "moliere l opera urbain||rever j en ai l habitude"
+    },
+    {
+      "artist": "Les Fatals Picards",
+      "title": "Mon père était tellement de gauche",
+      "key": "les fatals picards||mon pere etait tellement de gauche"
+    },
+    {
+      "artist": "Luke",
+      "title": "La Sentinelle",
+      "key": "luke||la sentinelle"
+    },
+    {
+      "artist": "Dionysos",
+      "title": "Tais-toi mon cœur",
+      "key": "dionysos||tais toi mon coeur"
+    },
+    {
+      "artist": "Fauve",
+      "title": "Kané",
+      "key": "fauve||kane"
+    },
+    {
+      "artist": "Élodie Frégé",
+      "title": "La Ceinture",
+      "key": "elodie frege||la ceinture"
+    },
+    {
+      "artist": "Mademoiselle K",
+      "title": "Ça me vexe",
+      "key": "mademoiselle k||ca me vexe"
+    },
+    {
+      "artist": "Christine and the Queens",
+      "title": "La vita nuova",
+      "key": "christine and the queens||la vita nuova"
+    },
+    {
+      "artist": "Clara Luciani",
+      "title": "Romance",
+      "key": "clara luciani||romance"
+    },
+    {
+      "artist": "Isabelle Boulay",
+      "title": "Je t'oublierai, je t'oublierai",
+      "key": "isabelle boulay||je t oublierai je t oublierai"
+    },
+    {
+      "artist": "Superbus",
+      "title": "Radio Song",
+      "key": "superbus||radio song"
+    },
+    {
+      "artist": "Tryo",
+      "title": "Greenwashing",
+      "key": "tryo||greenwashing"
+    },
+    {
+      "artist": "Cœur de Pirate",
+      "title": "Place de la République",
+      "key": "coeur de pirate||place de la republique"
+    },
+    {
+      "artist": "Indochine",
+      "title": "College Boy",
+      "key": "indochine||college boy"
+    },
+    {
+      "artist": "Louise Attaque",
+      "title": "Si c'était hier",
+      "key": "louise attaque||si c etait hier"
+    },
+    {
+      "artist": "Zazie",
+      "title": "Sucré, salé",
+      "key": "zazie||sucre sale"
+    },
+    {
+      "artist": "Zazie",
+      "title": "Tous des anges",
+      "key": "zazie||tous des anges"
+    },
+    {
+      "artist": "Pascal Obispo",
+      "title": "1980",
+      "key": "pascal obispo||1980"
+    },
+    {
+      "artist": "Pascal Obispo",
+      "title": "Plus que tout au monde",
+      "key": "pascal obispo||plus que tout au monde"
+    }
+  ],
   "years": {
     "bobby lapointe||ta katie t a quitte": 1964,
     "carlos||papayou": 1983,
@@ -1000,6 +1276,7 @@
     "mylene farmer||maman a tort": 1984,
     "mylene farmer||oui mais non": 2010,
     "odezenne||bouche a levres": 2015,
+    "olivia ruiz||j traine des pieds": 2005,
     "pascal obispo||sa raison d etre": 1998,
     "patrick bruel||mon amant de saint jean": 2002,
     "patrick bruel||qui a le droit": 1991,
@@ -1010,6 +1287,10 @@
     "serge reggiani||votre fille a vingt ans": 1967,
     "sheila||bang bang": 1966,
     "sheila||vous les copains je ne vous oublierai jamais": 1964,
+    "stephan eicher||combien de temps": 1987,
+    "stephan eicher||dejeuner en paix": 1991,
+    "stephan eicher||des hauts des bas": 1993,
+    "stephan eicher||pas d ami comme toi": 1991,
     "tryo||ce que l on s aime": 2008,
     "tryo||greenwashing": 2012,
     "veronique sanson||bahia": 1972,

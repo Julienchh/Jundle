@@ -41,13 +41,6 @@
     "Ultra moderne solitude",
     "Y'a d'la rumba dans l'air"
   ],
-  "Aldebert": [
-    "Pour louper l'école"
-  ],
-  "Aliocha Schneider": [
-    "Avant elle",
-    "Ensemble"
-  ],
   "Alizée": [
     "J'en ai marre !",
     "L'Alizé",
@@ -122,9 +115,6 @@
     "Dis-moi",
     "Lalalove You"
   ],
-  "Beau Dommage": [
-    "La Complainte du phoque en Alaska"
-  ],
   "Ben l'Oncle Soul": [
     "Petite Sœur",
     "Soulman"
@@ -152,12 +142,6 @@
   "Bon Entendeur & Isabelle Pierre": [
     "Le Temps est bon"
   ],
-  "Bon Entendeur & Mouloudji": [
-    "L'Amour"
-  ],
-  "Bon Entendeur & Nicoletta": [
-    "Fio Maravilha"
-  ],
   "Boulevard des Airs": [
     "Allez reste",
     "Bruxelles",
@@ -180,9 +164,6 @@
   ],
   "Bruno Pelletier": [
     "Le Temps des cathédrales"
-  ],
-  "Buzy": [
-    "Body Physical"
   ],
   "Bénabar": [
     "Je suis de celles",
@@ -278,7 +259,6 @@
   "Christine and the Queens": [
     "Christine",
     "Damn, dis-moi",
-    "La vita nuova",
     "Paradis perdus",
     "Saint Claude"
   ],
@@ -293,6 +273,7 @@
     "Belle Demoiselle",
     "Dingue, dingue, dingue",
     "Il est où le bonheur",
+    "J'ai laissé",
     "La Vie d'artiste",
     "On s'attache",
     "Parce qu'on sait jamais",
@@ -312,11 +293,7 @@
     "Ma sœur",
     "Nue",
     "Respire encore",
-    "Romance",
     "Tout pour moi"
-  ],
-  "Clara Ysé": [
-    "Douce"
   ],
   "Claude Barzotti": [
     "Le Rital"
@@ -393,14 +370,10 @@
     "Ziggy (Un garçon pas comme les autres)",
     "Zora sourit"
   ],
-  "Céphaz": [
-    "On a mangé le soleil"
-  ],
   "Cœur de Pirate": [
     "Adieu",
     "Comme des enfants",
     "Oublie-moi (Carry On)",
-    "Place de la République",
     "Pour un infidèle"
   ],
   "Dalida": [
@@ -466,8 +439,7 @@
     "À toutes les filles..."
   ],
   "Dionysos": [
-    "Song for Jedi",
-    "Tais-toi mon cœur"
+    "Song for Jedi"
   ],
   "Début de Soirée": [
     "Nuit de folie"
@@ -510,8 +482,7 @@
     "Juste quelqu'un de bien"
   ],
   "Fauve": [
-    "Blizzard",
-    "Kané"
+    "Blizzard"
   ],
   "Fernandel": [
     "Félicie aussi"
@@ -520,9 +491,6 @@
     "Compagnons",
     "La Malinche",
     "Monde nouveau"
-  ],
-  "Fishbach": [
-    "Un autre que moi"
   ],
   "Florent Pagny": [
     "Bienvenue chez moi",
@@ -657,9 +625,6 @@
     "Les Sunlights des tropiques",
     "On va s'aimer"
   ],
-  "Gilles Vigneault": [
-    "Gens du pays"
-  ],
   "Gold": [
     "Capitaine abandonné",
     "Laissez-nous chanter",
@@ -764,7 +729,6 @@
     "3e sexe",
     "Alice & June",
     "Canary Bay",
-    "College Boy",
     "J'ai demandé à la lune",
     "Kao Bang",
     "L'aventurier",
@@ -783,7 +747,6 @@
     "3SEX"
   ],
   "Isabelle Boulay": [
-    "Je t'oublierai, je t'oublierai",
     "Parle-moi"
   ],
   "Jacques Brel": [
@@ -940,11 +903,6 @@
     "Toute la musique que j'aime",
     "Vivre pour le meilleur"
   ],
-  "Joseph Kamel": [
-    "Beau",
-    "Celui qui part",
-    "Ton regard"
-  ],
   "Joséphine Baker": [
     "J'ai deux amours"
   ],
@@ -1018,9 +976,7 @@
     "Chic Planète"
   ],
   "L'Impératrice": [
-    "Agitations tropicales",
-    "Peur des filles",
-    "Vanille fraise"
+    "Peur des filles"
   ],
   "La Compagnie Créole": [
     "C'est bon pour le moral",
@@ -1078,9 +1034,6 @@
     "Attention au départ",
     "La Chanson des Restos"
   ],
-  "Les Fatals Picards": [
-    "Mon père était tellement de gauche"
-  ],
   "Les Innocents": [
     "Colore",
     "L'Autre Finistère",
@@ -1101,10 +1054,6 @@
     "Les Histoires d'A.",
     "Marcia Baïla",
     "Singing in the Shower"
-  ],
-  "Linh": [
-    "Je pense à vous",
-    "Ne me dis plus jamais"
   ],
   "Lio": [
     "Amoureux solitaires",
@@ -1136,14 +1085,10 @@
     "J't'emmène au vent",
     "Les Nuits parisiennes",
     "Léa",
-    "Si c'était hier",
     "Ton invitation"
   ],
   "Luis Mariano": [
     "Mexico"
-  ],
-  "Luke": [
-    "La Sentinelle"
   ],
   "Luna Parker": [
     "Tes états d'âme... Éric"
@@ -1158,9 +1103,6 @@
     "Juste une photo de toi",
     "Les Planètes",
     "Tombé"
-  ],
-  "Mademoiselle K": [
-    "Ça me vexe"
   ],
   "Manau": [
     "La Tribu de Dana",
@@ -1178,13 +1120,6 @@
     "Le Parking des anges",
     "Qu'est-ce que t'es belle",
     "Toi mon amour"
-  ],
-  "Marguerite": [
-    "Les Filles, les Meufs"
-  ],
-  "Marine": [
-    "Cœur maladroit",
-    "Ma faute"
   ],
   "Martin Circus": [
     "Je m'éclate au Sénégal"
@@ -1321,9 +1256,6 @@
   "Miossec": [
     "Brest"
   ],
-  "Molière l'Opéra Urbain": [
-    "Rêver j'en ai l'habitude"
-  ],
   "Mozart l'Opéra Rock": [
     "L'Assasymphonie",
     "Tatoue-moi",
@@ -1391,9 +1323,6 @@
   "Notre-Dame de Paris": [
     "Lune"
   ],
-  "Odezenne": [
-    "Bouche à lèvres"
-  ],
   "Oldelaf": [
     "Le Café"
   ],
@@ -1402,21 +1331,16 @@
     "J'traîne des pieds",
     "La Femme chocolat"
   ],
-  "Paradis": [
-    "Toi et moi"
-  ],
   "Partenaire Particulier": [
     "Partenaire particulier"
   ],
   "Pascal Obispo": [
-    "1980",
     "Fan",
     "L'Important c'est d'aimer",
     "Lucie",
     "Millésime",
     "Mourir demain",
     "Personne",
-    "Plus que tout au monde",
     "Sa raison d'être",
     "Tombé pour elle"
   ],
@@ -1496,11 +1420,6 @@
   "Pigalle": [
     "Dans la salle du bar-tabac de la rue des Martyrs"
   ],
-  "Polo & Pan": [
-    "Ani Kuni",
-    "Canopée",
-    "Nanã"
-  ],
   "Pomme": [
     "Anxiété",
     "Ceux qui rêvent",
@@ -1512,9 +1431,6 @@
   "Pow Wow": [
     "Le Chat",
     "Le Lion est mort ce soir"
-  ],
-  "Pépite": [
-    "Les Bateaux"
   ],
   "Raft": [
     "Yaka Dansé"
@@ -1556,9 +1472,6 @@
   "Richard Cocciante": [
     "Le Coup de soleil",
     "Marguerite"
-  ],
-  "Robert Charlebois": [
-    "Je reviendrai à Montréal"
   ],
   "Roch Voisine": [
     "Hélène",
@@ -1647,9 +1560,6 @@
     "Versus",
     "Ça va ça vient"
   ],
-  "Solann": [
-    "Rome"
-  ],
   "Starmania": [
     "Le Blues du businessman",
     "Le Monde est stone",
@@ -1678,17 +1588,13 @@
   "Stromae & Pomme": [
     "Ma meilleure ennemie"
   ],
-  "Styleto": [
-    "Faut que tu m'aimes"
-  ],
   "Stéphanie de Monaco": [
     "Ouragan"
   ],
   "Superbus": [
     "Addictions",
     "Butterfly",
-    "Lola",
-    "Radio Song"
+    "Lola"
   ],
   "Sylvie Vartan": [
     "Comme un garçon",
@@ -1716,9 +1622,6 @@
     "Comme un manouche sans guitare",
     "J'aime plus Paris"
   ],
-  "Tibz": [
-    "Nation"
-  ],
   "Tino Rossi": [
     "Petit Papa Noël"
   ],
@@ -1732,7 +1635,6 @@
   "Tryo": [
     "Ce que l'on s'aime",
     "Désolé pour hier soir",
-    "Greenwashing",
     "L'Hymne de nos campagnes",
     "Serre-moi"
   ],
@@ -1756,11 +1658,6 @@
     "Joe le taxi",
     "Marilyn & John",
     "Tandem"
-  ],
-  "Vendredi sur Mer": [
-    "La Femme à la peau bleue",
-    "Les Filles désir",
-    "Écoute chérie"
   ],
   "Vianney": [
     "Beau-papa",
@@ -1871,8 +1768,6 @@
     "Rodéo",
     "Rue de la Paix",
     "Speed",
-    "Sucré, salé",
-    "Tous des anges",
     "Zen"
   ],
   "Zebda": [
@@ -1895,9 +1790,6 @@
     "Non, je ne regrette rien",
     "Padam, padam",
     "Sous le ciel de Paris"
-  ],
-  "Élodie Frégé": [
-    "La Ceinture"
   ],
   "Élégance": [
     "Vacances j'oublie tout"

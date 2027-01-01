@@ -1,41 +1,41 @@
 {
   "version": 1,
-  "generated_at": "2027-01-01T08:20:37.402452+00:00",
+  "generated_at": "2027-01-01T08:27:14.437856+00:00",
   "summary": {
-    "total_scanned": 1307,
-    "active": 1285,
-    "archived": 22,
-    "pinned_active": 190,
-    "proposed_additions": 195,
+    "total_scanned": 1286,
+    "active": 1233,
+    "archived": 53,
+    "pinned_active": 192,
+    "proposed_additions": 193,
     "artist_tiers": {
-      "majeur": 138,
-      "icone": 96,
-      "moyen": 90
+      "majeur": 133,
+      "icone": 97,
+      "moyen": 87
     },
     "bilingual_artists_filtered": 4,
     "popularity_tiers_active": {
-      "connu": 311,
-      "pepite": 80,
-      "culte": 370,
-      "hit": 517,
+      "connu": 295,
+      "pepite": 67,
+      "culte": 364,
+      "hit": 500,
       "none": 7
     },
     "artist_rank_tiers_active": {
-      "top1": 237,
-      "deep": 408,
-      "top3": 259,
-      "top10": 366,
+      "top1": 222,
+      "deep": 398,
+      "top3": 243,
+      "top10": 355,
       "none": 15
     },
     "year_confidence_active": {
-      "high": 784,
-      "medium": 501
+      "high": 765,
+      "medium": 468
     },
-    "years_changed_active": 0,
+    "years_changed_active": 4,
     "album_coherence_snapped": 12,
     "career_outliers_flagged": 0,
     "conflicts_active": 0,
-    "elapsed_sec": 7.5
+    "elapsed_sec": 9.2
   },
   "tracks": [
     {
@@ -1421,8 +1421,8 @@
       "artist_tier": "majeur",
       "artist_fans": 196062,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_top7"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "c01c5d938cf3",
@@ -1463,8 +1463,8 @@
       "artist_tier": "majeur",
       "artist_fans": 56138,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_top3"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "d177a0685ead",
@@ -1505,8 +1505,8 @@
       "artist_tier": "majeur",
       "artist_fans": 56138,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "majeur_culte"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "0b0ddfb9fe7e",
@@ -2761,12 +2761,12 @@
       "snep_cert": "Platine",
       "popularity_tier": "hit",
       "popularity_pct": 69,
-      "pinned": false,
+      "pinned": true,
       "artist_tier": "majeur",
       "artist_fans": 136323,
       "has_wiki_song": false,
       "status": "active",
-      "curation_reason": "majeur_hit"
+      "curation_reason": "pinned"
     },
     {
       "id": "629478ba9507",
@@ -3479,8 +3479,8 @@
       "artist_tier": "moyen",
       "artist_fans": 8155,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_top1_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "9778bc2ca74b",
@@ -3691,48 +3691,6 @@
       "has_wiki_song": false,
       "status": "active",
       "curation_reason": "majeur_culte"
-    },
-    {
-      "id": "d406ace00183",
-      "key": "ben mazue||semaine a semaine b",
-      "artist": "Ben Mazué",
-      "artist_slug": "ben-mazue",
-      "title": "Semaine A / Semaine B",
-      "old_year": 2020,
-      "audio_relpath": "ben-mazue/Ben Mazué - Semaine A   Semaine B [sf9kyg3FSRo].mp3",
-      "yt_id": "sf9kyg3FSRo",
-      "year": 2020,
-      "decade": "2020s",
-      "year_source": "consensus:musicbrainz+deezer+itunes",
-      "year_confidence": "high",
-      "year_reason": "multi_source_agreement",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": 2020,
-        "deezer": 2020,
-        "deezer_reissue": false,
-        "deezer_album": "Paradis",
-        "itunes": 2020
-      },
-      "original_album": "Paradis",
-      "duration_sec": 174,
-      "isrc": "FRZ052000401",
-      "mbid": null,
-      "deezer_track_id": 1113720042,
-      "deezer_artist_id": 162540,
-      "artist_rank_pos": 41,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 566274,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 26,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 371469,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
     },
     {
       "id": "c4a05994edf3",
@@ -4111,48 +4069,6 @@
       "curation_reason": "moyen_wiki_classic_1985"
     },
     {
-      "id": "e2421daf8231",
-      "key": "bobby lapointe||ta katie t a quitte",
-      "artist": "Bobby Lapointe",
-      "artist_slug": "bobby-lapointe",
-      "title": "Ta Katie t'a quitté",
-      "old_year": 1964,
-      "audio_relpath": "bobby-lapointe/Bobby Lapointe - Ta Katie t'a quitté [44wq1-eAEso].mp3",
-      "yt_id": "44wq1-eAEso",
-      "year": 1964,
-      "decade": "1960s",
-      "year_source": "override",
-      "year_confidence": "high",
-      "year_reason": "manual_override",
-      "year_evidence": {
-        "override": 1964,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 1998,
-        "deezer_reissue": true,
-        "deezer_album": "L'Integrale Des Enregistrements",
-        "itunes": null
-      },
-      "original_album": "",
-      "duration_sec": 110,
-      "isrc": "FRZ036400010",
-      "mbid": null,
-      "deezer_track_id": 2433497,
-      "deezer_artist_id": 8021,
-      "artist_rank_pos": null,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 506906,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 45,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 43906,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
-    },
-    {
       "id": "7dccd4316021",
       "key": "bon entendeur isabelle pierre||le temps est bon",
       "artist": "Bon Entendeur & Isabelle Pierre",
@@ -4233,8 +4149,8 @@
       "artist_tier": "majeur",
       "artist_fans": 209944,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "a375d8974ef7",
@@ -4275,8 +4191,8 @@
       "artist_tier": "majeur",
       "artist_fans": 209944,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "4e1004ececd8",
@@ -4863,8 +4779,8 @@
       "artist_tier": "moyen",
       "artist_fans": 1960,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_top1_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "2eefca12ccc7",
@@ -7467,8 +7383,8 @@
       "artist_tier": "icone",
       "artist_fans": 686687,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "51f6b3731d09",
@@ -7883,6 +7799,48 @@
       "snep_cert": "Diamant",
       "popularity_tier": "culte",
       "popularity_pct": 85,
+      "pinned": false,
+      "artist_tier": "icone",
+      "artist_fans": 1121636,
+      "has_wiki_song": false,
+      "status": "active",
+      "curation_reason": "icone_catalog"
+    },
+    {
+      "id": "4e59601eba33",
+      "key": "christophe mae||j ai laisse",
+      "artist": "Christophe Maé",
+      "artist_slug": "christophe-mae",
+      "title": "J'ai laissé",
+      "old_year": null,
+      "audio_relpath": "christophe-mae/Christophe Maé - J'ai laissé [_FhSKI1ov80].mp3",
+      "yt_id": "_FhSKI1ov80",
+      "year": 2010,
+      "decade": "2010s",
+      "year_source": "deezer",
+      "year_confidence": "medium",
+      "year_reason": "single_source:deezer",
+      "year_evidence": {
+        "override": null,
+        "wikidata": null,
+        "musicbrainz": null,
+        "deezer": 2010,
+        "deezer_reissue": false,
+        "deezer_album": "On Trace La Route",
+        "itunes": null
+      },
+      "original_album": "On Trace La Route",
+      "duration_sec": 220,
+      "isrc": "FRZ041000006",
+      "mbid": null,
+      "deezer_track_id": 7043918,
+      "deezer_artist_id": 11907,
+      "artist_rank_pos": 1,
+      "artist_rank_tier": "top1",
+      "deezer_rank": 964462,
+      "snep_cert": "Diamant",
+      "popularity_tier": "culte",
+      "popularity_pct": 98,
       "pinned": false,
       "artist_tier": "icone",
       "artist_fans": 1121636,
@@ -8559,8 +8517,8 @@
       "artist_tier": "icone",
       "artist_fans": 1050282,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "541d61a057d5",
@@ -8643,8 +8601,8 @@
       "artist_tier": "moyen",
       "artist_fans": 51084,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_big_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "be3a69c244fb",
@@ -11041,48 +10999,6 @@
       "curation_reason": "icone_catalog"
     },
     {
-      "id": "39fcd7a08c07",
-      "key": "cephaz||depuis toi",
-      "artist": "Céphaz",
-      "artist_slug": "cephaz",
-      "title": "Depuis toi",
-      "old_year": 2020,
-      "audio_relpath": "cephaz/Céphaz - Depuis toi [GWRRh159sCs].mp3",
-      "yt_id": "GWRRh159sCs",
-      "year": 2020,
-      "decade": "2020s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2020,
-        "deezer_reissue": false,
-        "deezer_album": "Depuis toi (Oh, oh)",
-        "itunes": null
-      },
-      "original_album": "Depuis toi (Oh, oh)",
-      "duration_sec": 208,
-      "isrc": "FR8FB2001900",
-      "mbid": null,
-      "deezer_track_id": 940595222,
-      "deezer_artist_id": 92525712,
-      "artist_rank_pos": 3,
-      "artist_rank_tier": "top3",
-      "deezer_rank": 575397,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 28,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 11807,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "moyen_top3_connu"
-    },
-    {
       "id": "84cbc47e7936",
       "key": "cephaz||on a mange le soleil",
       "artist": "Céphaz",
@@ -11121,8 +11037,8 @@
       "artist_tier": "moyen",
       "artist_fans": 11807,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_big_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "dfd2ad356237",
@@ -11289,8 +11205,8 @@
       "artist_tier": "icone",
       "artist_fans": 951947,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "acaea5507361",
@@ -12925,50 +12841,8 @@
       "artist_tier": "majeur",
       "artist_fans": 131785,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_top4"
-    },
-    {
-      "id": "ca6366977641",
-      "key": "dominique a||le courage des oiseaux",
-      "artist": "Dominique A",
-      "artist_slug": "dominique-a",
-      "title": "Le Courage des oiseaux",
-      "old_year": null,
-      "audio_relpath": "dominique-a/Dominique A - Le Courage des oiseaux [jojDAzzsD0E].mp3",
-      "yt_id": "jojDAzzsD0E",
-      "year": 1991,
-      "decade": "1990s",
-      "year_source": "itunes",
-      "year_confidence": "medium",
-      "year_reason": "streaming_reissue_lag:itunes=1991_vs_deezer=2007",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2007,
-        "deezer_reissue": false,
-        "deezer_album": "Sur nos forces motrices",
-        "itunes": 1991
-      },
-      "original_album": "Sur nos forces motrices",
-      "duration_sec": 193,
-      "isrc": "FR73W0700002",
-      "mbid": null,
-      "deezer_track_id": 3775041,
-      "deezer_artist_id": 1311,
-      "artist_rank_pos": 14,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 503441,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 34,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 93955,
-      "has_wiki_song": false,
       "status": "archived",
-      "curation_reason": "majeur_deep_connu"
+      "curation_reason": "override_excluded"
     },
     {
       "id": "52e4695505d4",
@@ -13727,48 +13601,6 @@
       "curation_reason": "pinned"
     },
     {
-      "id": "0b14e6c485b3",
-      "key": "elli jacno||main dans la main",
-      "artist": "Elli & Jacno",
-      "artist_slug": "elli-jacno",
-      "title": "Main dans la main",
-      "old_year": 1982,
-      "audio_relpath": "elli-jacno/Elli & Jacno - Main dans la main [az7dDb9xaSs].mp3",
-      "yt_id": "az7dDb9xaSs",
-      "year": 1982,
-      "decade": "1980s",
-      "year_source": "itunes",
-      "year_confidence": "medium",
-      "year_reason": "streaming_reissue_lag:itunes=1982_vs_deezer=2024",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2024,
-        "deezer_reissue": false,
-        "deezer_album": "Tout Va Sauter",
-        "itunes": 1982
-      },
-      "original_album": "Tout Va Sauter",
-      "duration_sec": 263,
-      "isrc": "FRZ080800349",
-      "mbid": null,
-      "deezer_track_id": 12269955,
-      "deezer_artist_id": 1451750,
-      "artist_rank_pos": 2,
-      "artist_rank_tier": "top3",
-      "deezer_rank": 444783,
-      "snep_cert": null,
-      "popularity_tier": "pepite",
-      "popularity_pct": 23,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 3963,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "moyen_below_floor_pos2_rk444783"
-    },
-    {
       "id": "2ab497a62ed0",
       "key": "elsa||jour de neige",
       "artist": "Elsa",
@@ -14185,8 +14017,8 @@
       "artist_tier": "majeur",
       "artist_fans": 556952,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "727f957aa8c1",
@@ -14395,8 +14227,8 @@
       "artist_tier": "moyen",
       "artist_fans": 31275,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_top1_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "25a2bc62ba2d",
@@ -16961,48 +16793,6 @@
       "curation_reason": "pinned"
     },
     {
-      "id": "17fd8e6cbb6b",
-      "key": "francois feldman||joue pas",
-      "artist": "François Feldman",
-      "artist_slug": "francois-feldman",
-      "title": "Joue pas",
-      "old_year": null,
-      "audio_relpath": "francois-feldman/François Feldman - Joue pas [VtW6eV7WZ88].mp3",
-      "yt_id": "VtW6eV7WZ88",
-      "year": 1989,
-      "decade": "1980s",
-      "year_source": "consensus:wikidata+deezer",
-      "year_confidence": "high",
-      "year_reason": "multi_source_agreement",
-      "year_evidence": {
-        "override": null,
-        "wikidata": 1989,
-        "musicbrainz": null,
-        "deezer": 1989,
-        "deezer_reissue": false,
-        "deezer_album": "Une Presence",
-        "itunes": null
-      },
-      "original_album": "Une Presence",
-      "duration_sec": 405,
-      "isrc": "FRZ038900100",
-      "mbid": null,
-      "deezer_track_id": 2112735,
-      "deezer_artist_id": 10772,
-      "artist_rank_pos": 4,
-      "artist_rank_tier": "top10",
-      "deezer_rank": 435256,
-      "snep_cert": null,
-      "popularity_tier": "pepite",
-      "popularity_pct": 23,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 81082,
-      "has_wiki_song": true,
-      "status": "archived",
-      "curation_reason": "moyen_top10_pepite"
-    },
-    {
       "id": "c68f7b343231",
       "key": "francois feldman||les valses de vienne",
       "artist": "François Feldman",
@@ -18347,48 +18137,6 @@
       "curation_reason": "icone_catalog"
     },
     {
-      "id": "48a3b1a8e577",
-      "key": "georges moustaki||il est trop tard",
-      "artist": "Georges Moustaki",
-      "artist_slug": "georges-moustaki",
-      "title": "Il est trop tard",
-      "old_year": 1969,
-      "audio_relpath": "georges-moustaki/Georges Moustaki - Il est trop tard [HasOaJSnPpE].mp3",
-      "yt_id": "HasOaJSnPpE",
-      "year": 1969,
-      "decade": "1960s",
-      "year_source": "itunes",
-      "year_confidence": "medium",
-      "year_reason": "single_source:itunes",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2023,
-        "deezer_reissue": true,
-        "deezer_album": "L'album de sa vie",
-        "itunes": 1969
-      },
-      "original_album": "",
-      "duration_sec": 160,
-      "isrc": "FRZ026900370",
-      "mbid": null,
-      "deezer_track_id": 2242254797,
-      "deezer_artist_id": 6266,
-      "artist_rank_pos": 26,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 274536,
-      "snep_cert": null,
-      "popularity_tier": "pepite",
-      "popularity_pct": 17,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 184107,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_pepite"
-    },
-    {
       "id": "997318a93594",
       "key": "georges moustaki||le meteque",
       "artist": "Georges Moustaki",
@@ -18763,8 +18511,8 @@
       "artist_tier": "moyen",
       "artist_fans": 5605,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "moyen_heritage_top1_1975"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "af7771ee7e65",
@@ -19815,48 +19563,6 @@
       "has_wiki_song": true,
       "status": "active",
       "curation_reason": "moyen_big_hit"
-    },
-    {
-      "id": "28c78298353e",
-      "key": "harmonium||pour un instant",
-      "artist": "Harmonium",
-      "artist_slug": "harmonium",
-      "title": "Pour un instant",
-      "old_year": null,
-      "audio_relpath": "harmonium/Harmonium - Pour un instant [P2rKUhXyehQ].mp3",
-      "yt_id": "P2rKUhXyehQ",
-      "year": 1974,
-      "decade": "1970s",
-      "year_source": "wikidata",
-      "year_confidence": "medium",
-      "year_reason": "wiki_earlier_than_streaming_only",
-      "year_evidence": {
-        "override": null,
-        "wikidata": 1974,
-        "musicbrainz": null,
-        "deezer": 2019,
-        "deezer_reissue": false,
-        "deezer_album": "Harmonium XLV",
-        "itunes": null
-      },
-      "original_album": "Harmonium XLV",
-      "duration_sec": 186,
-      "isrc": "CAUM71900241",
-      "mbid": null,
-      "deezer_track_id": 822636512,
-      "deezer_artist_id": 1553,
-      "artist_rank_pos": 8,
-      "artist_rank_tier": "top10",
-      "deezer_rank": 228499,
-      "snep_cert": null,
-      "popularity_tier": "pepite",
-      "popularity_pct": 13,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 9659,
-      "has_wiki_song": true,
-      "status": "archived",
-      "curation_reason": "moyen_top10_pepite"
     },
     {
       "id": "01076ea598a5",
@@ -20993,48 +20699,6 @@
       "curation_reason": "moyen_big_culte"
     },
     {
-      "id": "bf50f94e1393",
-      "key": "il etait une fois||viens faire un tour sous la pluie",
-      "artist": "Il Était Une Fois",
-      "artist_slug": "il-etait-une-fois",
-      "title": "Viens faire un tour sous la pluie",
-      "old_year": 1975,
-      "audio_relpath": "il-etait-une-fois/Il Était Une Fois - Viens faire un tour sous la pluie [WEABsu76Bg4].mp3",
-      "yt_id": "WEABsu76Bg4",
-      "year": 1975,
-      "decade": "1970s",
-      "year_source": "override",
-      "year_confidence": "high",
-      "year_reason": "manual_override",
-      "year_evidence": {
-        "override": 1975,
-        "wikidata": null,
-        "musicbrainz": 1975,
-        "deezer": 2012,
-        "deezer_reissue": false,
-        "deezer_album": "Il était une fois",
-        "itunes": 1998
-      },
-      "original_album": "Il était une fois",
-      "duration_sec": 191,
-      "isrc": "FRZ111200106",
-      "mbid": null,
-      "deezer_track_id": 17099427,
-      "deezer_artist_id": 4672,
-      "artist_rank_pos": 3,
-      "artist_rank_tier": "top3",
-      "deezer_rank": 516099,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 40,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 16961,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "moyen_top3_connu"
-    },
-    {
       "id": "86a1d8ddb2c8",
       "key": "images||corps a corps",
       "artist": "Images",
@@ -21451,8 +21115,8 @@
       "artist_tier": "icone",
       "artist_fans": 1326604,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "5e2c34e3847b",
@@ -22081,8 +21745,8 @@
       "artist_tier": "majeur",
       "artist_fans": 130185,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "majeur_wiki_classic"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "ba69ce309d30",
@@ -22125,48 +21789,6 @@
       "has_wiki_song": true,
       "status": "active",
       "curation_reason": "majeur_culte"
-    },
-    {
-      "id": "ae6dd8440ea4",
-      "key": "izia||la vague",
-      "artist": "Izïa",
-      "artist_slug": "izia",
-      "title": "La Vague",
-      "old_year": 2015,
-      "audio_relpath": "izia/Izïa - La Vague [7MudfCf1rAU].mp3",
-      "yt_id": "7MudfCf1rAU",
-      "year": 2015,
-      "decade": "2010s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2015,
-        "deezer_reissue": false,
-        "deezer_album": "La vague",
-        "itunes": null
-      },
-      "original_album": "La vague",
-      "duration_sec": 236,
-      "isrc": "FRUM71500059",
-      "mbid": null,
-      "deezer_track_id": 98237584,
-      "deezer_artist_id": 197711,
-      "artist_rank_pos": 14,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 628549,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 44,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 220369,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
     },
     {
       "id": "e6b3e4fdf10e",
@@ -25269,48 +24891,6 @@
       "curation_reason": "icone_catalog"
     },
     {
-      "id": "572102700fbe",
-      "key": "jean louis murat||si je devais manquer de toi",
-      "artist": "Jean-Louis Murat",
-      "artist_slug": "jean-louis-murat",
-      "title": "Si je devais manquer de toi",
-      "old_year": 1987,
-      "audio_relpath": "jean-louis-murat/Jean-Louis Murat - Si je devais manquer de toi [MTHE2EqQF2o].mp3",
-      "yt_id": "MTHE2EqQF2o",
-      "year": 1987,
-      "decade": "1980s",
-      "year_source": "musicbrainz",
-      "year_confidence": "medium",
-      "year_reason": "single_source:musicbrainz",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": 1987,
-        "deezer": 1989,
-        "deezer_reissue": true,
-        "deezer_album": "Cheyenne Autumn (2019 Remaster)",
-        "itunes": null
-      },
-      "original_album": "",
-      "duration_sec": 244,
-      "isrc": "FRZ188705100",
-      "mbid": null,
-      "deezer_track_id": 380719931,
-      "deezer_artist_id": 8245,
-      "artist_rank_pos": 9,
-      "artist_rank_tier": "top10",
-      "deezer_rank": 529502,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 36,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 49209,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "moyen_top10_connu"
-    },
-    {
       "id": "61bb65a1a2db",
       "key": "jean luc lahaye||femme que j aime",
       "artist": "Jean-Luc Lahaye",
@@ -27449,8 +27029,8 @@
       "artist_tier": "majeur",
       "artist_fans": 148979,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_culte"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "8db899f5b87f",
@@ -27491,8 +27071,8 @@
       "artist_tier": "majeur",
       "artist_fans": 148979,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "a259c31f32c3",
@@ -27533,8 +27113,8 @@
       "artist_tier": "majeur",
       "artist_fans": 148979,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "43638b2400aa",
@@ -27577,48 +27157,6 @@
       "has_wiki_song": true,
       "status": "active",
       "curation_reason": "moyen_wiki_classic_1930"
-    },
-    {
-      "id": "2266398dab9d",
-      "key": "joyce jonathan||pas besoin de toi",
-      "artist": "Joyce Jonathan",
-      "artist_slug": "joyce-jonathan",
-      "title": "Pas besoin de toi",
-      "old_year": 2010,
-      "audio_relpath": "joyce-jonathan/Joyce Jonathan - Pas besoin de toi [na0Lsv5UgjM].mp3",
-      "yt_id": "na0Lsv5UgjM",
-      "year": 2010,
-      "decade": "2010s",
-      "year_source": "override",
-      "year_confidence": "high",
-      "year_reason": "manual_override",
-      "year_evidence": {
-        "override": 2010,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2011,
-        "deezer_reissue": false,
-        "deezer_album": "Sur mes gardes",
-        "itunes": null
-      },
-      "original_album": "Sur mes gardes",
-      "duration_sec": 188,
-      "isrc": "FR0Q90800101",
-      "mbid": null,
-      "deezer_track_id": 14339865,
-      "deezer_artist_id": 318673,
-      "artist_rank_pos": 17,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 609255,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 40,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 503540,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
     },
     {
       "id": "b17c748e040d",
@@ -28965,48 +28503,6 @@
       "curation_reason": "majeur_hit"
     },
     {
-      "id": "e48ccd7c8119",
-      "key": "jeremy frerot||tu donnes",
-      "artist": "Jérémy Frerot",
-      "artist_slug": "jeremy-frerot",
-      "title": "Tu donnes",
-      "old_year": 2018,
-      "audio_relpath": "jeremy-frerot/Jérémy Frerot - Tu donnes [6q4IkMeegRk].mp3",
-      "yt_id": "6q4IkMeegRk",
-      "year": 2018,
-      "decade": "2010s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2018,
-        "deezer_reissue": false,
-        "deezer_album": "Matriochka",
-        "itunes": null
-      },
-      "original_album": "Matriochka",
-      "duration_sec": 174,
-      "isrc": "FR9NK1800050",
-      "mbid": null,
-      "deezer_track_id": 555960082,
-      "deezer_artist_id": 5837720,
-      "artist_rank_pos": 15,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 636037,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 45,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 403388,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
-    },
-    {
       "id": "8ca980bd8ec2",
       "key": "jeremy frerot||un homme",
       "artist": "Jérémy Frerot",
@@ -29427,48 +28923,6 @@
       "curation_reason": "icone_catalog"
     },
     {
-      "id": "0e43391150ec",
-      "key": "kyo||contact",
-      "artist": "Kyo",
-      "artist_slug": "kyo",
-      "title": "Contact",
-      "old_year": 2004,
-      "audio_relpath": "kyo/Kyo - Contact [UyZwxYKSiEQ].mp3",
-      "yt_id": "UyZwxYKSiEQ",
-      "year": 2004,
-      "decade": "2000s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2004,
-        "deezer_reissue": false,
-        "deezer_album": "300 lésions",
-        "itunes": null
-      },
-      "original_album": "300 lésions",
-      "duration_sec": 219,
-      "isrc": "FRZ050400333",
-      "mbid": null,
-      "deezer_track_id": 599714,
-      "deezer_artist_id": 44,
-      "artist_rank_pos": 50,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 486604,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 30,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 492508,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
-    },
-    {
       "id": "88aeb86ce96f",
       "key": "kyo||derniere danse",
       "artist": "Kyo",
@@ -29717,8 +29171,8 @@
       "artist_tier": "majeur",
       "artist_fans": 168048,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_culte"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "29c95f341f23",
@@ -29755,12 +29209,12 @@
       "snep_cert": "Or",
       "popularity_tier": "connu",
       "popularity_pct": 36,
-      "pinned": false,
+      "pinned": true,
       "artist_tier": "majeur",
       "artist_fans": 168048,
       "has_wiki_song": false,
       "status": "active",
-      "curation_reason": "majeur_connu"
+      "curation_reason": "pinned"
     },
     {
       "id": "aa41fa92be3b",
@@ -29801,8 +29255,8 @@
       "artist_tier": "majeur",
       "artist_fans": 168048,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "a3c2fb9260e8",
@@ -31065,48 +30519,6 @@
       "curation_reason": "majeur_hit"
     },
     {
-      "id": "36591b303f79",
-      "key": "les cowboys fringants||toune d automne",
-      "artist": "Les Cowboys Fringants",
-      "artist_slug": "les-cowboys-fringants",
-      "title": "Toune d'automne",
-      "old_year": 2002,
-      "audio_relpath": "les-cowboys-fringants/Les Cowboys Fringants - Toune d'automne [boK-TEe2_sA].mp3",
-      "yt_id": "boK-TEe2_sA",
-      "year": 2002,
-      "decade": "2000s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2002,
-        "deezer_reissue": false,
-        "deezer_album": "Break syndical",
-        "itunes": null
-      },
-      "original_album": "Break syndical",
-      "duration_sec": 212,
-      "isrc": "CAL540102103",
-      "mbid": null,
-      "deezer_track_id": 109374040,
-      "deezer_artist_id": 1558,
-      "artist_rank_pos": 29,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 501834,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 32,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 183297,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
-    },
-    {
       "id": "59cb2394f9e1",
       "key": "les demoiselles de rochefort||chanson des jumelles",
       "artist": "Les Demoiselles de Rochefort",
@@ -31313,8 +30725,8 @@
       "artist_tier": "majeur",
       "artist_fans": 192580,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "abf7352011d9",
@@ -31901,8 +31313,8 @@
       "artist_tier": "majeur",
       "artist_fans": 120060,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_culte"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "15fca54adc39",
@@ -31943,8 +31355,8 @@
       "artist_tier": "majeur",
       "artist_fans": 120060,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_top5"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "23cf15696b7d",
@@ -32867,8 +32279,8 @@
       "artist_tier": "icone",
       "artist_fans": 993688,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "9e497611b426",
@@ -32993,8 +32405,8 @@
       "artist_tier": "moyen",
       "artist_fans": 68902,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_big_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "bc457a5496d1",
@@ -33371,8 +32783,8 @@
       "artist_tier": "moyen",
       "artist_fans": 89061,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "moyen_big_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "ea16afbc0e59",
@@ -33875,8 +33287,8 @@
       "artist_tier": "majeur",
       "artist_fans": 80619,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "majeur_culte"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "1f579aa7ce83",
@@ -33917,8 +33329,8 @@
       "artist_tier": "majeur",
       "artist_fans": 167827,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "252f02ca6f5d",
@@ -33959,8 +33371,8 @@
       "artist_tier": "majeur",
       "artist_fans": 167827,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_culte"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "b38d5167e5b1",
@@ -38327,8 +37739,8 @@
       "artist_tier": "majeur",
       "artist_fans": 24450,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_top1"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "85b310053a21",
@@ -40343,50 +39755,8 @@
       "artist_tier": "majeur",
       "artist_fans": 134251,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_top4"
-    },
-    {
-      "id": "efcf6d92931d",
-      "key": "oldelaf||la tristitude",
-      "artist": "Oldelaf",
-      "artist_slug": "oldelaf",
-      "title": "La Tristitude",
-      "old_year": null,
-      "audio_relpath": "oldelaf/Oldelaf - La Tristitude [y5MyLMPZMy8].mp3",
-      "yt_id": "y5MyLMPZMy8",
-      "year": 2011,
-      "decade": "2010s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2011,
-        "deezer_reissue": false,
-        "deezer_album": "Le monde est beau",
-        "itunes": null
-      },
-      "original_album": "Le monde est beau",
-      "duration_sec": 288,
-      "isrc": "FR8V41100072",
-      "mbid": null,
-      "deezer_track_id": 12816847,
-      "deezer_artist_id": 389948,
-      "artist_rank_pos": 3,
-      "artist_rank_tier": "top3",
-      "deezer_rank": 680393,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 52,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 86001,
-      "has_wiki_song": false,
       "status": "archived",
-      "curation_reason": "moyen_top3_connu"
+      "curation_reason": "override_excluded"
     },
     {
       "id": "edec8d978dae",
@@ -40425,7 +39795,7 @@
       "popularity_pct": 69,
       "pinned": false,
       "artist_tier": "moyen",
-      "artist_fans": 86001,
+      "artist_fans": 28254,
       "has_wiki_song": false,
       "status": "active",
       "curation_reason": "moyen_big_hit"
@@ -40481,13 +39851,13 @@
       "old_year": null,
       "audio_relpath": "olivia-ruiz/Olivia Ruiz - J'traîne des pieds [uduL7z8BkOs].mp3",
       "yt_id": "uduL7z8BkOs",
-      "year": 2025,
-      "decade": "2020s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
+      "year": 2005,
+      "decade": "2000s",
+      "year_source": "override",
+      "year_confidence": "high",
+      "year_reason": "manual_override",
       "year_evidence": {
-        "override": null,
+        "override": 2005,
         "wikidata": null,
         "musicbrainz": null,
         "deezer": 2025,
@@ -40505,14 +39875,14 @@
       "artist_rank_tier": "top3",
       "deezer_rank": 703835,
       "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 51,
+      "popularity_tier": "hit",
+      "popularity_pct": 70,
       "pinned": false,
       "artist_tier": "majeur",
       "artist_fans": 210646,
       "has_wiki_song": false,
       "status": "active",
-      "curation_reason": "majeur_top3"
+      "curation_reason": "majeur_hit"
     },
     {
       "id": "4f18a421fc46",
@@ -40595,8 +39965,8 @@
       "artist_tier": "moyen",
       "artist_fans": 32984,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_top1_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "814ba19c2437",
@@ -40679,8 +40049,8 @@
       "artist_tier": "icone",
       "artist_fans": 628701,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "13f65128fca9",
@@ -40973,8 +40343,8 @@
       "artist_tier": "icone",
       "artist_fans": 628701,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "c2a898c73042",
@@ -42947,8 +42317,8 @@
       "artist_tier": "majeur",
       "artist_fans": 196932,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "fd47ccc929cc",
@@ -42989,8 +42359,8 @@
       "artist_tier": "majeur",
       "artist_fans": 196932,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "139f337322c8",
@@ -43031,8 +42401,8 @@
       "artist_tier": "majeur",
       "artist_fans": 196932,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "8215300530e8",
@@ -43409,8 +42779,8 @@
       "artist_tier": "moyen",
       "artist_fans": 25231,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_top2_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "373d7b4444e5",
@@ -44669,50 +44039,8 @@
       "artist_tier": "moyen",
       "artist_fans": 17176,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_top2_connu"
-    },
-    {
-      "id": "8d4e849f8ff1",
-      "key": "robert charlebois||lindberg",
-      "artist": "Robert Charlebois",
-      "artist_slug": "robert-charlebois",
-      "title": "Lindberg",
-      "old_year": 1968,
-      "audio_relpath": "robert-charlebois/Robert Charlebois - Lindberg [R-hdFssPXA4].mp3",
-      "yt_id": "R-hdFssPXA4",
-      "year": 1968,
-      "decade": "1960s",
-      "year_source": "itunes",
-      "year_confidence": "medium",
-      "year_reason": "streaming_reissue_lag:itunes=1968_vs_deezer=1991",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 1991,
-        "deezer_reissue": false,
-        "deezer_album": "1ère période",
-        "itunes": 1968
-      },
-      "original_album": "1ère période",
-      "duration_sec": 294,
-      "isrc": "CAG609100021",
-      "mbid": null,
-      "deezer_track_id": 1425097172,
-      "deezer_artist_id": 15593,
-      "artist_rank_pos": 3,
-      "artist_rank_tier": "top3",
-      "deezer_rank": 558895,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 54,
-      "pinned": false,
-      "artist_tier": "moyen",
-      "artist_fans": 17176,
-      "has_wiki_song": false,
       "status": "archived",
-      "curation_reason": "moyen_top3_connu"
+      "curation_reason": "override_excluded"
     },
     {
       "id": "f14a62be1a67",
@@ -45257,48 +44585,6 @@
       "has_wiki_song": false,
       "status": "active",
       "curation_reason": "majeur_top6"
-    },
-    {
-      "id": "627c1b30c652",
-      "key": "santa||eva",
-      "artist": "Santa",
-      "artist_slug": "santa",
-      "title": "Eva",
-      "old_year": null,
-      "audio_relpath": "santa/Santa - Eva [4GSGTdhkyIk].mp3",
-      "yt_id": "4GSGTdhkyIk",
-      "year": 2024,
-      "decade": "2020s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2024,
-        "deezer_reissue": false,
-        "deezer_album": "RECOMMENCE-MOI",
-        "itunes": null
-      },
-      "original_album": "RECOMMENCE-MOI",
-      "duration_sec": 229,
-      "isrc": "FR9W12414057",
-      "mbid": null,
-      "deezer_track_id": 2754899891,
-      "deezer_artist_id": 163325847,
-      "artist_rank_pos": 12,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 590911,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 31,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 460541,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
     },
     {
       "id": "e49b25afcb7f",
@@ -47103,8 +46389,8 @@
       "artist_tier": "moyen",
       "artist_fans": 83317,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_big_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "edc2c60181c7",
@@ -47241,13 +46527,13 @@
       "old_year": 2007,
       "audio_relpath": "stephan-eicher/Stephan Eicher - Combien de temps [bgXJE0vLJWU].mp3",
       "yt_id": "bgXJE0vLJWU",
-      "year": 2007,
-      "decade": "2000s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
+      "year": 1987,
+      "decade": "1980s",
+      "year_source": "override",
+      "year_confidence": "high",
+      "year_reason": "manual_override",
       "year_evidence": {
-        "override": null,
+        "override": 1987,
         "wikidata": null,
         "musicbrainz": null,
         "deezer": 2007,
@@ -47266,13 +46552,13 @@
       "deezer_rank": 679264,
       "snep_cert": null,
       "popularity_tier": "hit",
-      "popularity_pct": 65,
+      "popularity_pct": 63,
       "pinned": false,
-      "artist_tier": "majeur",
+      "artist_tier": "icone",
       "artist_fans": 131174,
       "has_wiki_song": false,
       "status": "active",
-      "curation_reason": "majeur_hit"
+      "curation_reason": "icone_catalog"
     },
     {
       "id": "ad514a46d0eb",
@@ -47283,13 +46569,13 @@
       "old_year": 2007,
       "audio_relpath": "stephan-eicher/Stephan Eicher - Des hauts, des bas [Q-rMzANlb44].mp3",
       "yt_id": "Q-rMzANlb44",
-      "year": 2007,
-      "decade": "2000s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
+      "year": 1993,
+      "decade": "1990s",
+      "year_source": "override",
+      "year_confidence": "high",
+      "year_reason": "manual_override",
       "year_evidence": {
-        "override": null,
+        "override": 1993,
         "wikidata": null,
         "musicbrainz": null,
         "deezer": 2007,
@@ -47308,13 +46594,13 @@
       "deezer_rank": 666666,
       "snep_cert": null,
       "popularity_tier": "hit",
-      "popularity_pct": 62,
+      "popularity_pct": 60,
       "pinned": false,
-      "artist_tier": "majeur",
+      "artist_tier": "icone",
       "artist_fans": 131174,
       "has_wiki_song": false,
       "status": "active",
-      "curation_reason": "majeur_hit"
+      "curation_reason": "icone_catalog"
     },
     {
       "id": "fd273ae2aac1",
@@ -47325,13 +46611,13 @@
       "old_year": 2007,
       "audio_relpath": "stephan-eicher/Stephan Eicher - Déjeuner en paix [SD27eir2GNw].mp3",
       "yt_id": "SD27eir2GNw",
-      "year": 2007,
-      "decade": "2000s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
+      "year": 1991,
+      "decade": "1990s",
+      "year_source": "override",
+      "year_confidence": "high",
+      "year_reason": "manual_override",
       "year_evidence": {
-        "override": null,
+        "override": 1991,
         "wikidata": null,
         "musicbrainz": null,
         "deezer": 2007,
@@ -47350,13 +46636,13 @@
       "deezer_rank": 867820,
       "snep_cert": "Diamant",
       "popularity_tier": "culte",
-      "popularity_pct": 91,
+      "popularity_pct": 90,
       "pinned": false,
-      "artist_tier": "majeur",
+      "artist_tier": "icone",
       "artist_fans": 131174,
       "has_wiki_song": false,
       "status": "active",
-      "curation_reason": "majeur_culte"
+      "curation_reason": "icone_catalog"
     },
     {
       "id": "cf799188ff28",
@@ -47367,13 +46653,13 @@
       "old_year": 2007,
       "audio_relpath": "stephan-eicher/Stephan Eicher - Pas d'ami (comme toi) [T2C_bAx62ck].mp3",
       "yt_id": "T2C_bAx62ck",
-      "year": 2007,
-      "decade": "2000s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
+      "year": 1991,
+      "decade": "1990s",
+      "year_source": "override",
+      "year_confidence": "high",
+      "year_reason": "manual_override",
       "year_evidence": {
-        "override": null,
+        "override": 1991,
         "wikidata": null,
         "musicbrainz": null,
         "deezer": 2007,
@@ -47392,13 +46678,13 @@
       "deezer_rank": 716198,
       "snep_cert": null,
       "popularity_tier": "hit",
-      "popularity_pct": 72,
+      "popularity_pct": 70,
       "pinned": false,
-      "artist_tier": "majeur",
+      "artist_tier": "icone",
       "artist_fans": 131174,
       "has_wiki_song": false,
       "status": "active",
-      "curation_reason": "majeur_hit"
+      "curation_reason": "icone_catalog"
     },
     {
       "id": "b0b58be898d8",
@@ -47947,48 +47233,6 @@
       "curation_reason": "icone_catalog"
     },
     {
-      "id": "75961d33aa16",
-      "key": "styleto||dans la moyenne",
-      "artist": "Styleto",
-      "artist_slug": "styleto",
-      "title": "Dans la moyenne",
-      "old_year": null,
-      "audio_relpath": "styleto/Styleto - Dans la moyenne [Js7_EZvDlMA].mp3",
-      "yt_id": "Js7_EZvDlMA",
-      "year": 2023,
-      "decade": "2020s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2023,
-        "deezer_reissue": false,
-        "deezer_album": "Dans la moyenne",
-        "itunes": null
-      },
-      "original_album": "Dans la moyenne",
-      "duration_sec": 158,
-      "isrc": "FRZ052300156",
-      "mbid": null,
-      "deezer_track_id": 2396867455,
-      "deezer_artist_id": 170886747,
-      "artist_rank_pos": 14,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 513589,
-      "snep_cert": null,
-      "popularity_tier": "pepite",
-      "popularity_pct": 22,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 71710,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_pepite"
-    },
-    {
       "id": "f69f9b42516f",
       "key": "styleto||faut que tu m aimes",
       "artist": "Styleto",
@@ -48027,8 +47271,8 @@
       "artist_tier": "majeur",
       "artist_fans": 71710,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_culte"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "54a6ebc4a377",
@@ -48237,8 +47481,8 @@
       "artist_tier": "majeur",
       "artist_fans": 297892,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "majeur_wiki_classic"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "b418ac4b30e4",
@@ -48867,8 +48111,8 @@
       "artist_tier": "moyen",
       "artist_fans": 41522,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "moyen_big_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "6655c62809f9",
@@ -49161,8 +48405,8 @@
       "artist_tier": "icone",
       "artist_fans": 1007277,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "34a239286c43",
@@ -49669,48 +48913,6 @@
       "curation_reason": "icone_catalog"
     },
     {
-      "id": "cfc278e80073",
-      "key": "tetes raides||ginette",
-      "artist": "Têtes Raides",
-      "artist_slug": "tetes-raides",
-      "title": "Ginette",
-      "old_year": 1989,
-      "audio_relpath": "tetes-raides/Têtes Raides - Ginette [Vw3wG3lSeAA].mp3",
-      "yt_id": "Vw3wG3lSeAA",
-      "year": 1989,
-      "decade": "1980s",
-      "year_source": "itunes",
-      "year_confidence": "medium",
-      "year_reason": "streaming_reissue_lag:itunes=1989_vs_deezer=2026",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2026,
-        "deezer_reissue": false,
-        "deezer_album": "Corps de mots",
-        "itunes": 1989
-      },
-      "original_album": "Corps de mots",
-      "duration_sec": 221,
-      "isrc": "FR22Y1300017",
-      "mbid": null,
-      "deezer_track_id": 3761243012,
-      "deezer_artist_id": 1504,
-      "artist_rank_pos": 23,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 473309,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 27,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 100465,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
-    },
-    {
       "id": "3c344dd96825",
       "key": "vanessa paradis||dis lui toi que je t aime",
       "artist": "Vanessa Paradis",
@@ -50043,8 +49245,8 @@
       "artist_tier": "majeur",
       "artist_fans": 71628,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_connu"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "53d04089afe0",
@@ -50085,8 +49287,8 @@
       "artist_tier": "majeur",
       "artist_fans": 71628,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "848e2c7e44c0",
@@ -50127,8 +49329,8 @@
       "artist_tier": "majeur",
       "artist_fans": 71628,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "majeur_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "e58754da2bf4",
@@ -52609,48 +51811,6 @@
       "curation_reason": "pinned"
     },
     {
-      "id": "5777db520d45",
-      "key": "ycare||alison",
-      "artist": "Ycare",
-      "artist_slug": "ycare",
-      "title": "Alison",
-      "old_year": null,
-      "audio_relpath": "ycare/Ycare - Alison [oqQzKNoJR1o].mp3",
-      "yt_id": "oqQzKNoJR1o",
-      "year": 2009,
-      "decade": "2000s",
-      "year_source": "deezer",
-      "year_confidence": "medium",
-      "year_reason": "single_source:deezer",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2009,
-        "deezer_reissue": false,
-        "deezer_album": "Au bord du monde",
-        "itunes": null
-      },
-      "original_album": "Au bord du monde",
-      "duration_sec": 183,
-      "isrc": "FRZ080900598",
-      "mbid": null,
-      "deezer_track_id": 3760046,
-      "deezer_artist_id": 247319,
-      "artist_rank_pos": 42,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 508537,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 33,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 150407,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
-    },
-    {
       "id": "017e21d9b541",
       "key": "ycare||animaux fragiles",
       "artist": "Ycare",
@@ -53655,8 +52815,8 @@
       "artist_tier": "icone",
       "artist_fans": 830370,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "5bfa279c8de2",
@@ -53697,8 +52857,8 @@
       "artist_tier": "icone",
       "artist_fans": 830370,
       "has_wiki_song": false,
-      "status": "active",
-      "curation_reason": "icone_catalog"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "29ea466339ae",
@@ -53741,48 +52901,6 @@
       "has_wiki_song": true,
       "status": "active",
       "curation_reason": "icone_catalog"
-    },
-    {
-      "id": "a437a0e94b3f",
-      "key": "zebda||motives",
-      "artist": "Zebda",
-      "artist_slug": "zebda",
-      "title": "Motivés",
-      "old_year": null,
-      "audio_relpath": "zebda/Zebda - Motivés [rNNuw1Dytbg].mp3",
-      "yt_id": "rNNuw1Dytbg",
-      "year": 2003,
-      "decade": "2000s",
-      "year_source": "itunes",
-      "year_confidence": "medium",
-      "year_reason": "single_source:itunes",
-      "year_evidence": {
-        "override": null,
-        "wikidata": null,
-        "musicbrainz": null,
-        "deezer": 2013,
-        "deezer_reissue": true,
-        "deezer_album": "Tawa (Live)",
-        "itunes": 2003
-      },
-      "original_album": "",
-      "duration_sec": 239,
-      "isrc": "FR16X0380200",
-      "mbid": null,
-      "deezer_track_id": 68385712,
-      "deezer_artist_id": 5685,
-      "artist_rank_pos": null,
-      "artist_rank_tier": "deep",
-      "deezer_rank": 467781,
-      "snep_cert": null,
-      "popularity_tier": "connu",
-      "popularity_pct": 26,
-      "pinned": false,
-      "artist_tier": "majeur",
-      "artist_fans": 251322,
-      "has_wiki_song": false,
-      "status": "archived",
-      "curation_reason": "majeur_deep_connu"
     },
     {
       "id": "a9e79137a191",
@@ -54453,8 +53571,8 @@
       "artist_tier": "moyen",
       "artist_fans": 71009,
       "has_wiki_song": true,
-      "status": "active",
-      "curation_reason": "moyen_big_hit"
+      "status": "archived",
+      "curation_reason": "override_excluded"
     },
     {
       "id": "c53f8bfaa800",
@@ -54963,17 +54081,6 @@
       "deezer_track_id": 4217278752,
       "duration_sec": 187,
       "original_album": "Jamais"
-    },
-    {
-      "artist": "Christophe Maé",
-      "artist_slug": "christophe-mae",
-      "title": "J'ai laissé",
-      "artist_tier": "icone",
-      "artist_rank_pos": 1,
-      "deezer_rank": 964462,
-      "deezer_track_id": 7043918,
-      "duration_sec": 220,
-      "original_album": "On Trace La Route"
     },
     {
       "artist": "Vianney",
@@ -56822,17 +55929,6 @@
       "deezer_track_id": 4345439892,
       "duration_sec": 177,
       "original_album": "CDI"
-    },
-    {
-      "artist": "Izïa",
-      "artist_slug": "izia",
-      "title": "Mon cœur",
-      "artist_tier": "majeur",
-      "artist_rank_pos": 1,
-      "deezer_rank": 747478,
-      "deezer_track_id": 1738139037,
-      "duration_sec": 198,
-      "original_album": "La vitesse"
     },
     {
       "artist": "Fauve",
