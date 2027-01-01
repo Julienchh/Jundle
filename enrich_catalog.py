@@ -1703,17 +1703,27 @@ def filter_francophone_top(
 
 
 def match_artist_top_item(track_title: str, deezer_track_id: int, top_list: list[dict[str, Any]]) -> tuple[int | None, str | None, dict[str, Any] | None]:
-    """Return (1-indexed rank position, tier key, matched top item) inside the artist's deduplicated Deezer Top."""
+    """Return (1-indexed rank position, tier key, matched top item) inside the artist's deduplicated Deezer Top.
+
+    ponytail: takes min(api_order_pos, rank_desc_pos) so a recent-album promo push on Deezer's
+    /artist/{id}/top never buries an artist's all-time signature classic (e.g. Lara Fabian 'Je t'aime'
+    #8 API vs #2 by rank, Jacques Brel 'Ne me quitte pas' #4 vs #1), while keeping API top hits intact.
+    """
     if not top_list:
         return None, None, None
-    pos: int | None = None
+    pos_api: int | None = None
     matched_item: dict[str, Any] | None = None
     for idx, item in enumerate(top_list, start=1):
         if (deezer_track_id and item.get("id") == deezer_track_id) or titles_match(track_title, item.get("title", "")):
-            pos = idx
+            pos_api = idx
             matched_item = item
             break
-    if pos is not None:
+    if pos_api is not None:
+        pos = pos_api
+        if matched_item and int(matched_item.get("rank") or 0) > 0:
+            my_rk = int(matched_item["rank"])
+            pos_rank = 1 + sum(1 for it in top_list if int(it.get("rank") or 0) > my_rk)
+            pos = min(pos_api, pos_rank)
         if pos == 1:
             return 1, "top1", matched_item
         if pos <= 3:
@@ -3319,6 +3329,16 @@ def self_test() -> None:
     assert match_artist_top("La groupie du pianiste", 0, top) == (1, "top1")
     pos_g, tier_g, it_g = match_artist_top_item("Les Sunlights des tropiques", 1224711712, [{"id": 1142341, "title": "Les sunlights des tropiques", "rank": 882493}])
     assert (pos_g, tier_g) == (1, "top1") and it_g and it_g["rank"] == 882493
+    # Promo-push guard (Lara Fabian regression: 'Je t'aime' at #8 API but #2 by rank -> top3!)
+    lara_top = [
+        {"id": 1, "title": "Ta peine", "rank": 720398},
+        {"id": 2, "title": "Tu Es Mon Autre", "rank": 769697},
+        {"id": 3, "title": "Tout", "rank": 738603},
+        {"id": 4, "title": "Je suis de toi", "rank": 581194},
+        {"id": 5, "title": "Pas sans toi", "rank": 547422},
+        {"id": 6, "title": "Je T'aime", "rank": 740794},
+    ]
+    assert match_artist_top("Je t'aime", 6, lara_top) == (2, "top3")
     assert match_artist_top("Quelques mots d'amour", 0, top) == (3, "top3")
     assert match_artist_top("Chanson française 8", 0, top) == (8, "top10")
     assert match_artist_top("Inconnu Rare", 0, top) == (None, "deep")
